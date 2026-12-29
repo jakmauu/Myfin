@@ -159,3 +159,41 @@ export async function createApp(
 
   return { app, dbManager, authService };
 }
+
+// Default Express app for Vercel Express Service (auto-detected from src/app.ts)
+let cachedVercelApp: Promise<express.Express> | null = null;
+
+function getVercelApp(): Promise<express.Express> {
+  if (!cachedVercelApp) {
+    cachedVercelApp = (async () => {
+      const { loadConfig } = await import('./config.js');
+      const config = loadConfig();
+      const instance = await createApp(config);
+      return instance.app;
+    })().catch((err) => {
+      cachedVercelApp = null;
+      throw err;
+    });
+  }
+  return cachedVercelApp;
+}
+
+const vercelApp = express();
+vercelApp.use(async (req, res, next) => {
+  try {
+    const app = await getVercelApp();
+    app(req, res, next);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[MYFIN VERCEL INIT ERROR]', msg);
+    res.status(500).json({
+      error: {
+        code: 'SERVER_INIT_ERROR',
+        message: msg,
+      },
+    });
+  }
+});
+
+export default vercelApp;
+
