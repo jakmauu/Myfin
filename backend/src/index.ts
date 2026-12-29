@@ -1,5 +1,4 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import type express from 'express';
+import express from 'express';
 import { loadConfig } from './config.js';
 import { createApp } from './app.js';
 
@@ -14,29 +13,30 @@ function getApp(): Promise<express.Express> {
 }
 
 /**
- * Default Express serverless handler for Vercel Services (`framework: "express"`).
+ * Genuine Express app exported as default for Vercel Express Service (`entrypoint: "src/index.ts"`).
+ * Lazily initializes Turso/libSQL migrations once per serverless cold start.
  */
-export default async function handler(req: IncomingMessage, res: ServerResponse) {
+const rootApp = express();
+
+rootApp.use(async (req, res, next) => {
   try {
     const app = await getApp();
-    return app(req as express.Request, res as express.Response);
+    app(req, res, next);
   } catch (err) {
     console.error('[MYFIN VERCEL INIT ERROR]', err instanceof Error ? err.message : err);
-    res.statusCode = 500;
-    res.setHeader('Content-Type', 'application/json');
-    res.end(
-      JSON.stringify({
-        error: {
-          code: 'SERVER_MISCONFIGURED',
-          message:
-            err instanceof Error
-              ? err.message
-              : 'Server initialization failed. Check Vercel environment variables.',
-        },
-      })
-    );
+    res.status(500).json({
+      error: {
+        code: 'SERVER_MISCONFIGURED',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Server initialization failed. Check Vercel environment variables.',
+      },
+    });
   }
-}
+});
+
+export default rootApp;
 
 // Start standalone HTTP listener only when running locally or in self-hosted Docker/Node
 if (!process.env.VERCEL && process.env.NODE_ENV !== 'test') {
