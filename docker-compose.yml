@@ -1,0 +1,52 @@
+services:
+  myfin:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: myfin-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      HOST: 0.0.0.0
+      DATABASE_PATH: /app/data/myfin.db
+      BACKUP_DIR: /app/data/backups
+      RECEIPT_DIR: /app/data/receipts
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+    volumes:
+      - myfin_data:/app/data
+    ports:
+      - "127.0.0.1:4000:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # Optional automatic HTTPS reverse proxy (enable with: docker compose --profile https up -d)
+  caddy:
+    image: caddy:2-alpine
+    container_name: myfin-caddy
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on:
+      myfin:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      MYFIN_DOMAIN: ${MYFIN_DOMAIN:-myfin.example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  myfin_data:
+  caddy_data:
+  caddy_config:

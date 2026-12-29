@@ -1,0 +1,178 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-main: #101815;
+  --bg-surface: #18251E;
+  --bg-card: #20362B;
+  --bg-elevated: #243C30;
+  --bg-input: #14201A;
+  --accent-primary: #B9EDC8;
+  --accent-primary-text: #101815;
+  --accent-secondary: #58836A;
+  --text-main: #F1FFF4;
+  --text-secondary: #A6BAAC;
+  --text-muted: #768D7E;
+  --border-subtle: #34473C;
+  --border-strong: #466151;
+  --color-income: #A5E9B5;
+  --color-expense: #F0B2A4;
+  --color-warning: #E8C688;
+  --color-warning-bg: rgba(232, 198, 136, 0.1);
+  --color-warning-border: rgba(232, 198, 136, 0.4);
+  --color-danger-bg: rgba(240, 178, 164, 0.12);
+  --color-danger-border: rgba(240, 178, 164, 0.4);
+  --color-transfer: #9CC7B8;
+  --nav-bg: rgba(16, 24, 21, 0.94);
+  --shadow-soft: 0 8px 24px rgba(0, 0, 0, 0.28);
+  accent-color: #B9EDC8;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-main: #F6F5F0;
+  --bg-surface: #FFFFFF;
+  --bg-card: #EAF1EC;
+  --bg-elevated: #FFFFFF;
+  --bg-input: #F2F4F1;
+  --accent-primary: #244C38;
+  --accent-primary-text: #F7FAF8;
+  --accent-secondary: #58836A;
+  --text-main: #18231D;
+  --text-secondary: #4D6155;
+  --text-muted: #708478;
+  --border-subtle: #D8E1DA;
+  --border-strong: #BCC9BF;
+  --color-income: #1F7A4C;
+  --color-expense: #C24B3B;
+  --color-warning: #A66E1B;
+  --color-warning-bg: rgba(166, 110, 27, 0.08);
+  --color-warning-border: rgba(166, 110, 27, 0.35);
+  --color-danger-bg: rgba(194, 75, 59, 0.09);
+  --color-danger-border: rgba(194, 75, 59, 0.35);
+  --color-transfer: #336658;
+  --nav-bg: rgba(255, 255, 255, 0.94);
+  --shadow-soft: 0 8px 24px rgba(24, 35, 29, 0.07);
+  accent-color: #244C38;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-main);
+  color: var(--text-main);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+  min-height: 100dvh;
+}
+
+/* Prevent iOS Safari zoom on input focus while maintaining clean typography */
+input,
+select,
+textarea {
+  font: inherit;
+  font-size: max(1rem, 1em);
+  color: var(--text-main);
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Native modal <dialog> styling & scroll containment */
+dialog.myfin-dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  background: var(--bg-surface);
+  color: var(--text-main);
+  width: min(92vw, 440px);
+  max-height: min(88dvh, 720px);
+  overflow-y: auto;
+  box-shadow: var(--shadow-soft);
+}
+
+dialog.myfin-dialog.myfin-sheet {
+  margin: auto auto 0 auto;
+  width: min(100vw, 480px);
+  border-radius: 24px 24px 0 0;
+  border-bottom: none;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (min-width: 768px) {
+  dialog.myfin-dialog.myfin-sheet {
+    margin: auto;
+    width: min(92vw, 480px);
+    border-radius: 20px;
+    border-bottom: 1px solid var(--border-subtle);
+    padding-bottom: 0;
+  }
+}
+
+dialog.myfin-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.myfin-dialog::backdrop {
+  background: rgba(6, 12, 9, 0.72);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Subtle skeleton pulse */
+@keyframes myfin-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+}
+
+.skeleton-block {
+  background-color: var(--bg-card);
+  border-radius: 12px;
+  animation: myfin-pulse 1.5s ease-in-out infinite;
+}
+
+.visually-hidden {
+  position: absolute;
+  clip-path: inset(50%);
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}
