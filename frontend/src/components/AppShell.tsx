@@ -18,7 +18,6 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { MyfinLogoMark } from './Icon';
 
 const FINANCE_NAV = [
   { to: '/', label: 'Overview', icon: Home, end: true },
@@ -62,9 +61,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Desktop Sidebar matching MYFIN 2.1 Reference */}
       <aside className="mf-sidebar" aria-label="Navigasi desktop">
         <div className="mf-brand">
-          <div className="mf-logo">
-            <MyfinLogoMark className="w-[22px] h-[22px]" />
-          </div>
+          <img
+            src="/logo.png"
+            alt="MYFIN logo"
+            className="w-10 h-10 rounded-[12px] object-cover border shrink-0"
+            style={{
+              borderColor: 'var(--edge)',
+              boxShadow: '0 3px 0 #0a120e',
+            }}
+          />
           <div>
             MYFIN<span>.</span>
           </div>

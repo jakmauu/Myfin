@@ -19,7 +19,6 @@ import {
 } from 'lucide-react';
 import { formatNumberGrouped, formatPeriodLabel } from '@myfin/shared';
 import { useAuth } from '../contexts/AuthContext';
-import { MyfinLogoMark } from './Icon';
 
 export function Card({
   children,
@@ -133,7 +132,14 @@ export function PageHeader({
     <header className="mf-top">
       <div className="mf-top-left">
         <div className="mf-mobile-logo">
-          <MyfinLogoMark className="w-4 h-4" /> MYFIN
+          <img
+            src="/logo.png"
+            alt=""
+            aria-hidden="true"
+            className="w-5 h-5 rounded-[6px] object-cover border"
+            style={{ borderColor: 'var(--edge)' }}
+          />
+          <span>MYFIN</span>
         </div>
         {subtitle && <div className="mf-eyebrow">{subtitle}</div>}
         <h1>{title}</h1>

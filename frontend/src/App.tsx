@@ -3,7 +3,6 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ToastProvider } from './contexts/ToastContext';
 import { AppShell } from './components/AppShell';
-import { MyfinLogoMark } from './components/Icon';
 import { LoginPage } from './pages/LoginPage';
 import { HomePage } from './pages/HomePage';
 import { TransactionsPage } from './pages/TransactionsPage';
@@ -29,9 +28,15 @@ function SplashScreen() {
       className="min-h-dvh flex flex-col items-center justify-center gap-3.5"
       style={{ backgroundColor: 'var(--bg)' }}
     >
-      <div className="mf-logo !w-14 !h-14 !rounded-2xl">
-        <MyfinLogoMark className="w-7 h-7" />
-      </div>
+      <img
+        src="/logo.png"
+        alt="MYFIN logo"
+        className="w-16 h-16 rounded-2xl object-cover border"
+        style={{
+          borderColor: 'var(--edge)',
+          boxShadow: '0 5px 0 #0a120e, 0 12px 24px #0004',
+        }}
+      />
       <div className="text-sm font-medium" style={{ color: 'var(--muted)' }}>
         Memuat MYFIN...
       </div>

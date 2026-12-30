@@ -3,7 +3,6 @@ import { Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api, ApiError } from '../services/api';
 import { Button } from '../components/ui';
-import { MyfinLogoMark } from '../components/Icon';
 
 export function LoginPage() {
   const { login, setupAccount } = useAuth();
@@ -74,9 +73,15 @@ export function LoginPage() {
     >
       <div className="w-full max-w-sm mx-auto">
         <div className="mb-7 text-center">
-          <div className="mf-logo !w-14 !h-14 !rounded-2xl mx-auto mb-4">
-            <MyfinLogoMark className="w-7 h-7" />
-          </div>
+          <img
+            src="/logo.png"
+            alt="MYFIN logo"
+            className="w-16 h-16 rounded-2xl object-cover border mx-auto mb-4"
+            style={{
+              borderColor: 'var(--edge)',
+              boxShadow: '0 5px 0 #0a120e, 0 12px 24px #0004',
+            }}
+          />
           <h1 className="text-3xl font-extrabold tracking-tight">
             MY<span style={{ color: 'var(--accent)' }}>FIN</span>
           </h1>
