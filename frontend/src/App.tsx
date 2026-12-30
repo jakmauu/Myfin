@@ -3,13 +3,20 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ToastProvider } from './contexts/ToastContext';
 import { AppShell } from './components/AppShell';
+import { MyfinLogoMark } from './components/Icon';
 import { LoginPage } from './pages/LoginPage';
 import { HomePage } from './pages/HomePage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { TransactionFormPage } from './pages/TransactionFormPage';
 import { ScanReceiptPage } from './pages/ScanReceiptPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
+import { SpendingCalendarPage } from './pages/SpendingCalendarPage';
+import { SpendingPacePage } from './pages/SpendingPacePage';
+import { MoneyFlowPage } from './pages/MoneyFlowPage';
+import { MonthlyRecapPage } from './pages/MonthlyRecapPage';
 import { BudgetsPage } from './pages/BudgetsPage';
+import { SavingGoalsPage } from './pages/SavingGoalsPage';
+import { UpcomingBillsPage } from './pages/UpcomingBillsPage';
 import { WalletsPage } from './pages/WalletsPage';
 import { WalletDetailPage } from './pages/WalletDetailPage';
 import { CategoriesPage } from './pages/CategoriesPage';
@@ -19,21 +26,14 @@ import { SettingsPage } from './pages/SettingsPage';
 function SplashScreen() {
   return (
     <div
-      className="min-h-dvh flex flex-col items-center justify-center gap-3"
-      style={{ backgroundColor: 'var(--bg-main)' }}
+      className="min-h-dvh flex flex-col items-center justify-center gap-3.5"
+      style={{ backgroundColor: 'var(--bg)' }}
     >
-      <div
-        className="w-14 h-14 rounded-2xl border flex items-center justify-center text-xl font-bold tracking-tight"
-        style={{
-          backgroundColor: 'var(--bg-card)',
-          borderColor: 'var(--border-subtle)',
-          color: 'var(--accent-primary)',
-        }}
-      >
-        M
+      <div className="mf-logo !w-14 !h-14 !rounded-2xl">
+        <MyfinLogoMark className="w-7 h-7" />
       </div>
-      <div className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>
-        Loading MYFIN...
+      <div className="text-sm font-medium" style={{ color: 'var(--muted)' }}>
+        Memuat MYFIN...
       </div>
     </div>
   );
@@ -64,7 +64,13 @@ function AppRoutes() {
         <Route path="/transactions/edit/:id" element={<TransactionFormPage />} />
         <Route path="/scan" element={<ScanReceiptPage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
+        <Route path="/analytics/calendar" element={<SpendingCalendarPage />} />
+        <Route path="/analytics/pace" element={<SpendingPacePage />} />
+        <Route path="/analytics/flow" element={<MoneyFlowPage />} />
+        <Route path="/analytics/recap" element={<MonthlyRecapPage />} />
         <Route path="/budgets" element={<BudgetsPage />} />
+        <Route path="/budgets/goals" element={<SavingGoalsPage />} />
+        <Route path="/budgets/bills" element={<UpcomingBillsPage />} />
         <Route path="/wallets" element={<WalletsPage />} />
         <Route path="/wallets/:id" element={<WalletDetailPage />} />
         <Route path="/categories" element={<CategoriesPage />} />

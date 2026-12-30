@@ -2,12 +2,18 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import type { ThemeMode, UserProfile } from '@myfin/shared';
 import { api, setCsrfToken } from '../services/api';
 
+type MotionMode = 'normal' | 'reduce';
+
 interface AuthContextValue {
   user: UserProfile | null;
   loading: boolean;
   version: string;
   theme: ThemeMode;
+  motion: MotionMode;
+  hideBalance: boolean;
   isOnline: boolean;
+  dataVersion: number;
+  notifyDataChanged: () => void;
   login: (username: string, password: string) => Promise<void>;
   setupAccount: (setupToken: string, username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -19,6 +25,9 @@ interface AuthContextValue {
     retainReceipts?: boolean;
   }) => Promise<UserProfile>;
   setLocalTheme: (theme: ThemeMode) => void;
+  toggleTheme: () => Promise<void>;
+  toggleMotion: () => void;
+  toggleHideBalance: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -28,22 +37,38 @@ function applyThemeToDom(theme: ThemeMode) {
   localStorage.setItem('myfin_theme', theme);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', theme === 'light' ? '#F6F5F0' : '#101815');
+    meta.setAttribute('content', theme === 'light' ? '#f5f6f0' : '#101815');
   }
+}
+
+function applyMotionToDom(motion: MotionMode) {
+  document.documentElement.setAttribute('data-motion', motion);
+  localStorage.setItem('myfin_motion', motion);
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [version, setVersion] = useState('1.0.0');
+  const [version, setVersion] = useState('2.1.0');
   const [theme, setTheme] = useState<ThemeMode>(() =>
     localStorage.getItem('myfin_theme') === 'light' ? 'light' : 'dark'
   );
+  const [motion, setMotion] = useState<MotionMode>(() =>
+    localStorage.getItem('myfin_motion') === 'reduce' ? 'reduce' : 'normal'
+  );
+  const [hideBalance, setHideBalance] = useState<boolean>(
+    () => localStorage.getItem('myfin_hide_balance') === 'true'
+  );
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
+  const [dataVersion, setDataVersion] = useState(0);
 
   useEffect(() => {
     applyThemeToDom(theme);
   }, [theme]);
+
+  useEffect(() => {
+    applyMotionToDom(motion);
+  }, [motion]);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -56,12 +81,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const notifyDataChanged = useCallback(() => {
+    setDataVersion((v) => v + 1);
+  }, []);
+
   const refreshUser = useCallback(async () => {
     try {
       const res = await api.me();
       setUser(res.user);
       setCsrfToken(res.csrfToken);
-      setVersion(res.version || '1.0.0');
+      setVersion(res.version || '2.1.0');
       setTheme(res.user.theme);
     } catch {
       setUser(null);
@@ -117,6 +146,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setTheme(next);
   }, []);
 
+  const toggleTheme = useCallback(async () => {
+    const next: ThemeMode = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    if (user) {
+      try {
+        await updateSettings({ theme: next });
+      } catch {
+        // local theme already updated
+      }
+    }
+  }, [theme, user, updateSettings]);
+
+  const toggleMotion = useCallback(() => {
+    setMotion((prev) => (prev === 'reduce' ? 'normal' : 'reduce'));
+  }, []);
+
+  const toggleHideBalance = useCallback(() => {
+    setHideBalance((prev) => {
+      const next = !prev;
+      localStorage.setItem('myfin_hide_balance', String(next));
+      return next;
+    });
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -124,13 +177,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         version,
         theme,
+        motion,
+        hideBalance,
         isOnline,
+        dataVersion,
+        notifyDataChanged,
         login,
         setupAccount,
         logout,
         refreshUser,
         updateSettings,
         setLocalTheme,
+        toggleTheme,
+        toggleMotion,
+        toggleHideBalance,
       }}
     >
       {children}

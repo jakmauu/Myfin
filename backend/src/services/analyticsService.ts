@@ -2,6 +2,14 @@ import type {
   AnalyticsOverview,
   CategoryBreakdownItem,
   DailyActivityPoint,
+  MoneyFlowAllocation,
+  MoneyFlowResponse,
+  MonthlyRecapResponse,
+  SpendingCalendarDay,
+  SpendingCalendarResponse,
+  SpendingPacePoint,
+  SpendingPaceResponse,
+  Transaction,
   TrendPoint,
   WalletAnalyticsItem,
 } from '@myfin/shared';
@@ -660,5 +668,439 @@ export class AnalyticsService {
         };
       })
       .sort((a, b) => b.expense - a.expense || b.currentBalance - a.currentBalance);
+  }
+
+  public async getSpendingCalendar(
+    userId: string,
+    timezone: string,
+    periodInput?: string
+  ): Promise<SpendingCalendarResponse> {
+    const now = new Date();
+    const todayKey = getDateKeyInTz(now, timezone);
+    const currentPeriod = getPeriodInTz(now, timezone);
+    const period =
+      periodInput && /^\d{4}-\d{2}$/.test(periodInput) ? periodInput : currentPeriod;
+
+    const [y, m] = period.split('-').map(Number);
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const { startIso, endIso } = getPeriodUtcRange(period, timezone);
+
+    const rows = await this.db.query<{
+      transaction_type: 'income' | 'expense' | 'transfer';
+      amount: number;
+      transaction_datetime: string;
+    }>(
+      `SELECT transaction_type, amount, transaction_datetime
+       FROM transactions
+       WHERE user_id = ? AND transaction_datetime >= ? AND transaction_datetime < ?`,
+      [userId, startIso, endIso]
+    );
+
+    const byDate = new Map<
+      string,
+      { expense: number; income: number; transfer: number; count: number }
+    >();
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateKey = `${period}-${String(d).padStart(2, '0')}`;
+      byDate.set(dateKey, { expense: 0, income: 0, transfer: 0, count: 0 });
+    }
+
+    for (const r of rows) {
+      const dk = getDateKeyInTz(r.transaction_datetime, timezone);
+      const bucket = byDate.get(dk);
+      if (!bucket) continue;
+      const amt = Number(r.amount);
+      bucket.count += 1;
+      if (r.transaction_type === 'expense') bucket.expense += amt;
+      else if (r.transaction_type === 'income') bucket.income += amt;
+      else bucket.transfer += amt;
+    }
+
+    let maxDailyExpense = 0;
+    let totalExpense = 0;
+    let activeSpendingDays = 0;
+    let highestDay: { date: string; amount: number } | null = null;
+
+    for (const [date, b] of byDate.entries()) {
+      if (date > todayKey) continue;
+      totalExpense += b.expense;
+      if (b.expense > 0) activeSpendingDays += 1;
+      if (b.expense > maxDailyExpense) {
+        maxDailyExpense = b.expense;
+        highestDay = { date, amount: b.expense };
+      }
+    }
+
+    const denom = Math.max(1, maxDailyExpense);
+    const days: SpendingCalendarDay[] = Array.from(byDate.entries()).map(([date, b], idx) => {
+      const isFuture = date > todayKey;
+      const level: 0 | 1 | 2 | 3 | 4 =
+        isFuture || b.expense === 0
+          ? 0
+          : (Math.min(4, Math.ceil((b.expense / denom) * 4)) as 1 | 2 | 3 | 4);
+      return {
+        day: idx + 1,
+        date,
+        expense: b.expense,
+        income: b.income,
+        transfer: b.transfer,
+        transactionCount: b.count,
+        level,
+        isToday: date === todayKey,
+        isFuture,
+      };
+    });
+
+    return {
+      period,
+      scaleMode: 'relative',
+      days,
+      totalExpense,
+      activeSpendingDays,
+      highestDay,
+      maxDailyExpense,
+    };
+  }
+
+  public async getSpendingPace(
+    userId: string,
+    timezone: string,
+    periodInput?: string
+  ): Promise<SpendingPaceResponse> {
+    const now = new Date();
+    const todayKey = getDateKeyInTz(now, timezone);
+    const currentPeriod = getPeriodInTz(now, timezone);
+    const period =
+      periodInput && /^\d{4}-\d{2}$/.test(periodInput) ? periodInput : currentPeriod;
+
+    const [y, m] = period.split('-').map(Number);
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const isCurrentMonth = period === currentPeriod;
+    const elapsedDays = isCurrentMonth
+      ? Math.min(daysInMonth, Number(todayKey.slice(8, 10)))
+      : period > currentPeriod
+        ? 0
+        : daysInMonth;
+
+    const budgetRow = await this.db.queryOne<{ amount: number }>(
+      'SELECT amount FROM budgets WHERE user_id = ? AND period = ? AND category_id IS NULL',
+      [userId, period]
+    );
+    const monthlyBudget = Number(budgetRow?.amount ?? 0);
+
+    const { startIso, endIso } = getPeriodUtcRange(period, timezone);
+    const rows = await this.db.query<{ amount: number; transaction_datetime: string }>(
+      `SELECT amount, transaction_datetime
+       FROM transactions
+       WHERE user_id = ? AND transaction_type = 'expense'
+         AND transaction_datetime >= ? AND transaction_datetime < ?`,
+      [userId, startIso, endIso]
+    );
+
+    const dailyMap = new Map<number, number>();
+    for (const r of rows) {
+      const dk = getDateKeyInTz(r.transaction_datetime, timezone);
+      if (dk > todayKey) continue;
+      const dayNum = Number(dk.slice(8, 10));
+      dailyMap.set(dayNum, (dailyMap.get(dayNum) ?? 0) + Number(r.amount));
+    }
+
+    const points: SpendingPacePoint[] = [];
+    let cumulative = 0;
+    for (let d = 1; d <= elapsedDays; d++) {
+      cumulative += dailyMap.get(d) ?? 0;
+      points.push({
+        day: d,
+        date: `${period}-${String(d).padStart(2, '0')}`,
+        cumulativeExpense: cumulative,
+        linearTarget: monthlyBudget > 0 ? Math.round((monthlyBudget * d) / daysInMonth) : 0,
+      });
+    }
+
+    const actualExpense = cumulative;
+    const linearTargetAtElapsed =
+      monthlyBudget > 0 && elapsedDays > 0
+        ? Math.round((monthlyBudget * elapsedDays) / daysInMonth)
+        : 0;
+    const remainingBudget = monthlyBudget - actualExpense;
+    const diffFromTarget = actualExpense - linearTargetAtElapsed;
+    const percentTimeElapsed = daysInMonth > 0 ? Math.round((elapsedDays / daysInMonth) * 100) : 0;
+    const percentBudgetUsed =
+      monthlyBudget > 0 ? Math.round((actualExpense / monthlyBudget) * 100) : 0;
+    const averageDailyExpense = elapsedDays > 0 ? Math.round(actualExpense / elapsedDays) : 0;
+    const dailyBudgetAllowance =
+      monthlyBudget > 0 && daysInMonth > 0 ? Math.round(monthlyBudget / daysInMonth) : 0;
+
+    return {
+      period,
+      isCurrentMonth,
+      daysInMonth,
+      elapsedDays,
+      monthlyBudget,
+      actualExpense,
+      remainingBudget,
+      linearTargetAtElapsed,
+      diffFromTarget,
+      percentTimeElapsed,
+      percentBudgetUsed,
+      averageDailyExpense,
+      dailyBudgetAllowance,
+      points,
+    };
+  }
+
+  public async getMoneyFlow(
+    userId: string,
+    timezone: string,
+    periodInput?: string
+  ): Promise<MoneyFlowResponse> {
+    const now = new Date();
+    const currentPeriod = getPeriodInTz(now, timezone);
+    const period =
+      periodInput && /^\d{4}-\d{2}$/.test(periodInput) ? periodInput : currentPeriod;
+
+    const { startIso, endIso } = getPeriodUtcRange(period, timezone);
+
+    const totals = await this.db.query<{
+      transaction_type: 'income' | 'expense';
+      total: number;
+    }>(
+      `SELECT transaction_type, COALESCE(SUM(amount), 0) AS total
+       FROM transactions
+       WHERE user_id = ?
+         AND transaction_type IN ('income', 'expense')
+         AND transaction_datetime >= ? AND transaction_datetime < ?
+       GROUP BY transaction_type`,
+      [userId, startIso, endIso]
+    );
+
+    let totalIncome = 0;
+    let totalExpense = 0;
+    for (const r of totals) {
+      if (r.transaction_type === 'income') totalIncome = Number(r.total);
+      else totalExpense = Number(r.total);
+    }
+
+    const breakdown = await this.getCategoryBreakdown(userId, timezone, { range: 'month', period });
+    const totalFlow = Math.max(totalIncome, totalExpense);
+    const surplus = Math.max(0, totalIncome - totalExpense);
+    const deficit = Math.max(0, totalExpense - totalIncome);
+
+    const topCats = breakdown.categories.slice(0, 4);
+    const restAmount = breakdown.categories.slice(4).reduce((sum, c) => sum + c.total, 0);
+
+    const allocations: MoneyFlowAllocation[] = topCats.map((c) => ({
+      categoryId: c.categoryId,
+      name: c.categoryName,
+      amount: c.total,
+      color: c.categoryColor || '#a9d9b6',
+      percentage: totalFlow > 0 ? Math.round((c.total / totalFlow) * 100) : 0,
+      kind: 'expense',
+    }));
+
+    if (restAmount > 0) {
+      allocations.push({
+        categoryId: null,
+        name: 'Kategori lain',
+        amount: restAmount,
+        color: '#b9b5af',
+        percentage: totalFlow > 0 ? Math.round((restAmount / totalFlow) * 100) : 0,
+        kind: 'expense',
+      });
+    }
+
+    if (surplus > 0) {
+      allocations.push({
+        categoryId: null,
+        name: 'Surplus',
+        amount: surplus,
+        color: '#a5e9b5',
+        percentage: totalFlow > 0 ? Math.round((surplus / totalFlow) * 100) : 0,
+        kind: 'surplus',
+      });
+    }
+
+    return {
+      period,
+      totalIncome,
+      totalExpense,
+      netCashFlow: totalIncome - totalExpense,
+      surplus,
+      deficit,
+      totalFlow,
+      allocations,
+    };
+  }
+
+  public async getMonthlyRecap(
+    userId: string,
+    timezone: string,
+    periodInput?: string
+  ): Promise<MonthlyRecapResponse> {
+    const now = new Date();
+    const todayKey = getDateKeyInTz(now, timezone);
+    const currentPeriod = getPeriodInTz(now, timezone);
+    const period =
+      periodInput && /^\d{4}-\d{2}$/.test(periodInput) ? periodInput : currentPeriod;
+
+    const [y, m] = period.split('-').map(Number);
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const isCurrentMonth = period === currentPeriod;
+    const elapsedDays = isCurrentMonth
+      ? Math.min(daysInMonth, Number(todayKey.slice(8, 10)))
+      : daysInMonth;
+    const isPartialMonth = isCurrentMonth && elapsedDays < daysInMonth;
+
+    const endDate = `${period}-${String(elapsedDays).padStart(2, '0')}`;
+    const { startIso, endIso } = getDateRangeUtc(`${period}-01`, endDate, timezone);
+
+    const rows = await this.db.query<{
+      id: string;
+      wallet_id: string;
+      wallet_name: string;
+      destination_wallet_id: string | null;
+      destination_wallet_name: string | null;
+      category_id: string | null;
+      category_name: string | null;
+      category_icon: string | null;
+      category_color: string | null;
+      transaction_type: 'income' | 'expense' | 'transfer';
+      amount: number;
+      merchant: string;
+      description: string | null;
+      notes: string | null;
+      transaction_datetime: string;
+      input_source: 'manual' | 'receipt_scan' | 'screenshot_scan' | 'csv_import';
+      idempotency_key: string | null;
+      receipt_reference: string | null;
+      created_at: string;
+      updated_at: string;
+    }>(
+      `SELECT t.*, w.name AS wallet_name, dw.name AS destination_wallet_name,
+              c.name AS category_name, c.icon AS category_icon, c.color AS category_color
+       FROM transactions t
+       INNER JOIN wallets w ON w.id = t.wallet_id
+       LEFT JOIN wallets dw ON dw.id = t.destination_wallet_id
+       LEFT JOIN categories c ON c.id = t.category_id
+       WHERE t.user_id = ? AND t.transaction_datetime >= ? AND t.transaction_datetime < ?`,
+      [userId, startIso, endIso]
+    );
+
+    let totalIncome = 0;
+    let totalExpense = 0;
+    const activeDaySet = new Set<string>();
+    const catAgg = new Map<
+      string,
+      { categoryId: string | null; name: string; icon: string; color: string; amount: number }
+    >();
+    let largestRow: (typeof rows)[number] | null = null;
+
+    for (const r of rows) {
+      const amt = Number(r.amount);
+      if (r.transaction_type === 'income') {
+        totalIncome += amt;
+      } else if (r.transaction_type === 'expense') {
+        totalExpense += amt;
+        activeDaySet.add(getDateKeyInTz(r.transaction_datetime, timezone));
+
+        const key = r.category_id || '__uncat__';
+        const cur = catAgg.get(key);
+        if (cur) cur.amount += amt;
+        else {
+          catAgg.set(key, {
+            categoryId: r.category_id,
+            name: r.category_name || 'Lainnya',
+            icon: r.category_icon || 'category',
+            color: r.category_color || '#a9d9b6',
+            amount: amt,
+          });
+        }
+
+        if (!largestRow || amt > Number(largestRow.amount)) {
+          largestRow = r;
+        }
+      }
+    }
+
+    let topCategory: MonthlyRecapResponse['topCategory'] = null;
+    for (const item of catAgg.values()) {
+      if (!topCategory || item.amount > topCategory.amount) {
+        topCategory = {
+          ...item,
+          percentage: totalExpense > 0 ? Math.round((item.amount / totalExpense) * 100) : 0,
+        };
+      }
+    }
+
+    const largestExpense: Transaction | null = largestRow
+      ? {
+          id: largestRow.id,
+          walletId: largestRow.wallet_id,
+          walletName: largestRow.wallet_name,
+          destinationWalletId: largestRow.destination_wallet_id,
+          destinationWalletName: largestRow.destination_wallet_name,
+          categoryId: largestRow.category_id,
+          categoryName: largestRow.category_name,
+          categoryIcon: largestRow.category_icon,
+          categoryColor: largestRow.category_color,
+          transactionType: largestRow.transaction_type,
+          amount: Number(largestRow.amount),
+          merchant: largestRow.merchant,
+          description: largestRow.description,
+          notes: largestRow.notes,
+          transactionDatetime: largestRow.transaction_datetime,
+          inputSource: largestRow.input_source,
+          idempotencyKey: largestRow.idempotency_key,
+          receiptReference: largestRow.receipt_reference,
+          createdAt: largestRow.created_at,
+          updatedAt: largestRow.updated_at,
+        }
+      : null;
+
+    // Equivalent elapsed portion comparison for partial current month
+    const previousPeriod = getPreviousPeriod(period);
+    const [py, pm] = previousPeriod.split('-').map(Number);
+    const prevDaysInMonth = new Date(Date.UTC(py, pm, 0)).getUTCDate();
+    const comparedDays = isPartialMonth ? Math.min(elapsedDays, prevDaysInMonth) : prevDaysInMonth;
+    const prevRange = getDateRangeUtc(
+      `${previousPeriod}-01`,
+      `${previousPeriod}-${String(comparedDays).padStart(2, '0')}`,
+      timezone
+    );
+
+    const prevRow = await this.db.queryOne<{ total: number; cnt: number }>(
+      `SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS cnt
+       FROM transactions
+       WHERE user_id = ? AND transaction_type = 'expense'
+         AND transaction_datetime >= ? AND transaction_datetime < ?`,
+      [userId, prevRange.startIso, prevRange.endIso]
+    );
+
+    const previousExpense = Number(prevRow?.cnt ?? 0) > 0 ? Number(prevRow?.total ?? 0) : null;
+    const deltaPercent =
+      previousExpense !== null && previousExpense > 0
+        ? Math.round(((totalExpense - previousExpense) / previousExpense) * 1000) / 10
+        : null;
+
+    return {
+      period,
+      isPartialMonth,
+      elapsedDays,
+      daysInMonth,
+      totalIncome,
+      totalExpense,
+      netCashFlow: totalIncome - totalExpense,
+      transactionCount: rows.length,
+      activeExpenseDays: activeDaySet.size,
+      topCategory,
+      largestExpense,
+      comparison: {
+        previousPeriod,
+        previousExpense,
+        deltaPercent,
+        isEquivalentPartialComparison: isPartialMonth,
+        comparedDays,
+      },
+    };
   }
 }

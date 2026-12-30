@@ -1,5 +1,6 @@
 import type {
   AnalyticsOverview,
+  BillFrequency,
   BudgetItem,
   BudgetsResponse,
   Category,
@@ -7,6 +8,14 @@ import type {
   InputSource,
   MatchType,
   MerchantRule,
+  MoneyFlowResponse,
+  MonthlyRecapResponse,
+  SavingGoal,
+  SavingGoalsResponse,
+  ScheduledBill,
+  ScheduledBillsResponse,
+  SpendingCalendarResponse,
+  SpendingPaceResponse,
   ThemeMode,
   Transaction,
   TransactionType,
@@ -367,6 +376,105 @@ export const api = {
       `/api/analytics/wallets?${qs.toString()}`
     );
   },
+  getSpendingCalendar: (period?: string) =>
+    request<SpendingCalendarResponse>(
+      `/api/analytics/calendar${period ? `?period=${encodeURIComponent(period)}` : ''}`
+    ),
+  getSpendingPace: (period?: string) =>
+    request<SpendingPaceResponse>(
+      `/api/analytics/pace${period ? `?period=${encodeURIComponent(period)}` : ''}`
+    ),
+  getMoneyFlow: (period?: string) =>
+    request<MoneyFlowResponse>(
+      `/api/analytics/flow${period ? `?period=${encodeURIComponent(period)}` : ''}`
+    ),
+  getMonthlyRecap: (period?: string) =>
+    request<MonthlyRecapResponse>(
+      `/api/analytics/recap${period ? `?period=${encodeURIComponent(period)}` : ''}`
+    ),
+
+  // Saving Goals
+  listGoals: () => request<SavingGoalsResponse>('/api/goals'),
+  createGoal: (data: {
+    name: string;
+    targetAmount: number;
+    savedAmount?: number;
+    targetDate?: string | null;
+    icon?: string;
+    color?: string;
+  }) =>
+    request<{ goal: SavingGoal }>('/api/goals', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateGoal: (
+    id: string,
+    data: {
+      name?: string;
+      targetAmount?: number;
+      savedAmount?: number;
+      targetDate?: string | null;
+      icon?: string;
+      color?: string;
+    }
+  ) =>
+    request<{ goal: SavingGoal }>(`/api/goals/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  recordGoalProgress: (id: string, amount: number, direction: 'add' | 'subtract', note?: string) =>
+    request<{ goal: SavingGoal }>(`/api/goals/${id}/progress`, {
+      method: 'POST',
+      body: JSON.stringify({ amount, direction, note }),
+    }),
+  deleteGoal: (id: string) => request<{ ok: boolean }>(`/api/goals/${id}`, { method: 'DELETE' }),
+
+  // Scheduled Bills
+  listBills: () => request<ScheduledBillsResponse>('/api/bills'),
+  createBill: (data: {
+    name: string;
+    amount: number;
+    dueDate: string;
+    frequency: BillFrequency;
+    walletId: string;
+    categoryId: string;
+    icon?: string;
+  }) =>
+    request<{ bill: ScheduledBill }>('/api/bills', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateBill: (
+    id: string,
+    data: {
+      name?: string;
+      amount?: number;
+      dueDate?: string;
+      frequency?: BillFrequency;
+      walletId?: string;
+      categoryId?: string;
+      icon?: string;
+    }
+  ) =>
+    request<{ bill: ScheduledBill }>(`/api/bills/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  payBill: (
+    id: string,
+    data: {
+      dueDate: string;
+      amount?: number;
+      walletId?: string;
+      paidDate?: string;
+      idempotencyKey?: string;
+    }
+  ) =>
+    request<{ bill: ScheduledBill; transaction: Transaction }>(`/api/bills/${id}/pay`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  deleteBill: (id: string) => request<{ ok: boolean }>(`/api/bills/${id}`, { method: 'DELETE' }),
 
   // Data export & restore
   restoreDatabase: (file: File) => {

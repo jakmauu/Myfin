@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, Lock, ShieldCheck, UserPlus } from 'lucide-react';
+import { Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api, ApiError } from '../services/api';
 import { Button } from '../components/ui';
+import { MyfinLogoMark } from '../components/Icon';
 
 export function LoginPage() {
   const { login, setupAccount } = useAuth();
@@ -72,19 +73,14 @@ export function LoginPage() {
       style={{ backgroundColor: 'var(--bg-main)' }}
     >
       <div className="w-full max-w-sm mx-auto">
-        <div className="mb-8 text-center">
-          <div
-            className="w-14 h-14 rounded-2xl mx-auto mb-4 flex items-center justify-center border"
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--accent-primary)',
-            }}
-          >
-            {isSetupMode ? <UserPlus className="w-6 h-6" /> : <Lock className="w-6 h-6" />}
+        <div className="mb-7 text-center">
+          <div className="mf-logo !w-14 !h-14 !rounded-2xl mx-auto mb-4">
+            <MyfinLogoMark className="w-7 h-7" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">MYFIN</h1>
-          <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
+          <h1 className="text-3xl font-extrabold tracking-tight">
+            MY<span style={{ color: 'var(--accent)' }}>FIN</span>
+          </h1>
+          <p className="text-sm mt-1" style={{ color: 'var(--muted)' }}>
             {isSetupMode
               ? 'One-time personal account setup'
               : 'Understand where your money goes, with minimal effort.'}

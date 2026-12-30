@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, TrendingDown, TrendingUp } from 'lucide-react';
+import { Calendar, Flame, Receipt, Store, TrendingDown, TrendingUp } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -28,21 +28,23 @@ import {
 } from '@myfin/shared';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
-import { Card } from '../components/ui';
+import { InsightSubTabs, Meter, MonthControls, PageHeader } from '../components/ui';
 import { DynamicIcon } from '../components/Icon';
+import { RollingAmount } from '../components/RollingAmount';
 
 type RangeTab = 'week' | 'month' | 'year' | 'custom';
 
 export function AnalyticsPage() {
-  const { user } = useAuth();
+  const { user, dataVersion } = useAuth();
   const tz = user?.timezone || 'Asia/Jakarta';
   const todayKey = getDateKeyInTz(new Date(), tz);
+  const currentPeriod = getPeriodInTz(new Date(), tz);
 
   const [range, setRange] = useState<RangeTab>('month');
-  const [period, setPeriod] = useState(() => getPeriodInTz(new Date(), tz));
+  const [period, setPeriod] = useState(() => currentPeriod);
   const [startDate, setStartDate] = useState(() => shiftDateKey(todayKey, -29));
   const [endDate, setEndDate] = useState(() => todayKey);
-  const [granularity, setGranularity] = useState<'daily' | 'weekly' | 'monthly'>('monthly');
+  const [granularity, setGranularity] = useState<'daily' | 'weekly' | 'monthly'>('daily');
 
   const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
   const [categories, setCategories] = useState<CategoryBreakdownItem[]>([]);
@@ -52,10 +54,7 @@ export function AnalyticsPage() {
 
   const loadAnalytics = useCallback(async () => {
     setLoading(true);
-    const params =
-      range === 'custom'
-        ? { range, startDate, endDate }
-        : { range, period };
+    const params = range === 'custom' ? { range, startDate, endDate } : { range, period };
 
     try {
       const [ov, catRes, trRes, wRes] = await Promise.all([
@@ -75,440 +74,465 @@ export function AnalyticsPage() {
 
   useEffect(() => {
     void loadAnalytics();
-  }, [loadAnalytics]);
+  }, [loadAnalytics, dataVersion]);
 
   const subtitleLabel =
     range === 'month'
-      ? formatPeriodLabel(period)
+      ? `${formatPeriodLabel(period)}${overview?.isPartialMonth ? ' · Bulan berjalan' : ''}`
       : range === 'year'
-        ? `Year ${period.slice(0, 4)}`
+        ? `Tahun ${period.slice(0, 4)}`
         : range === 'week'
-          ? 'Last 7 days'
-          : `${startDate} to ${endDate}`;
+          ? '7 hari terakhir'
+          : `${startDate} — ${endDate}`;
 
   return (
-    <div className="flex flex-col gap-4">
-      <header className="flex items-center justify-between pt-1">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Analytics</h1>
-          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            {subtitleLabel}
-            {overview?.isPartialMonth ? ' · Month in progress' : ''}
-          </p>
+    <div className="page-enter">
+      <PageHeader title="Analitik" subtitle={subtitleLabel} />
+      <InsightSubTabs />
+
+      {/* Range Segmented Control */}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="mf-seg flex-1 max-w-md" role="group" aria-label="Rentang waktu analitik">
+          {(
+            [
+              { id: 'week', label: '7 hari' },
+              { id: 'month', label: 'Bulanan' },
+              { id: 'year', label: 'Tahunan' },
+              { id: 'custom', label: 'Custom' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setRange(tab.id)}
+              className={range === tab.id ? 'active' : ''}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
         {range === 'month' && (
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label="Previous month"
-              onClick={() => setPeriod((p) => getPreviousPeriod(p))}
-              className="w-9 h-9 rounded-xl border flex items-center justify-center"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Next month"
-              onClick={() => setPeriod((p) => getNextPeriod(p))}
-              className="w-9 h-9 rounded-xl border flex items-center justify-center"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
+          <div className="w-full sm:w-auto sm:min-w-[260px]">
+            <MonthControls
+              period={period}
+              maxPeriod={currentPeriod}
+              onPrev={() => setPeriod((p) => getPreviousPeriod(p))}
+              onNext={() => {
+                if (period < currentPeriod) setPeriod((p) => getNextPeriod(p));
+              }}
+            />
           </div>
         )}
-      </header>
-
-      {/* Segmented Range Selector matching Reference Screen 03 */}
-      <div
-        className="grid grid-cols-4 gap-1 p-1 rounded-2xl border"
-        style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-      >
-        {(['week', 'month', 'year', 'custom'] as RangeTab[]).map((tab) => {
-          const active = range === tab;
-          return (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setRange(tab)}
-              className="min-h-[38px] rounded-xl text-xs font-semibold capitalize transition-colors"
-              style={{
-                backgroundColor: active ? 'var(--bg-card)' : 'transparent',
-                color: active ? 'var(--accent-primary)' : 'var(--text-secondary)',
-              }}
-            >
-              {tab}
-            </button>
-          );
-        })}
       </div>
 
       {range === 'custom' && (
-        <Card className="grid grid-cols-2 gap-3">
+        <section className="mf-panel grid grid-cols-2 gap-3 mb-4">
           <div className="flex flex-col gap-1">
-            <label htmlFor="an-start" className="text-xs" style={{ color: 'var(--text-secondary)' }}>Start</label>
+            <label htmlFor="an-start" className="text-xs" style={{ color: 'var(--muted)' }}>
+              Mulai
+            </label>
             <input
               id="an-start"
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="min-h-[42px] px-2.5 rounded-xl border text-sm"
-              style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
+              className="min-h-[42px] px-3 rounded-xl border text-sm"
+              style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
             />
           </div>
           <div className="flex flex-col gap-1">
-            <label htmlFor="an-end" className="text-xs" style={{ color: 'var(--text-secondary)' }}>End</label>
+            <label htmlFor="an-end" className="text-xs" style={{ color: 'var(--muted)' }}>
+              Sampai
+            </label>
             <input
               id="an-end"
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="min-h-[42px] px-2.5 rounded-xl border text-sm"
-              style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
+              className="min-h-[42px] px-3 rounded-xl border text-sm"
+              style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
             />
           </div>
-        </Card>
+        </section>
       )}
 
-      {/* Total Expenses & Cash Flow Summary */}
-      <Card elevated className="p-5">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Total Expenses</p>
-            {loading ? (
-              <div className="skeleton-block h-9 w-40 mt-1" />
-            ) : (
-              <div className="text-3xl font-bold tabular-nums mt-1">
-                {formatIDR(overview?.totalExpense ?? 0)}
-              </div>
+      {/* 3-Column Metric Row */}
+      <div className="mf-metric-row">
+        <div className="mf-metric">
+          <small>Pemasukan</small>
+          <strong className="positive mono">
+            {loading ? '—' : <RollingAmount value={overview?.totalIncome ?? 0} />}
+          </strong>
+        </div>
+        <div className="mf-metric">
+          <small>Pengeluaran</small>
+          <strong className="negative mono">
+            {loading ? '—' : <RollingAmount value={overview?.totalExpense ?? 0} />}
+          </strong>
+        </div>
+        <div className="mf-metric">
+          <small>Arus kas bersih</small>
+          <strong
+            className={`mono ${(overview?.netCashFlow ?? 0) >= 0 ? 'positive' : 'negative'}`}
+          >
+            {loading ? '—' : formatIDR(overview?.netCashFlow ?? 0, { signed: true })}
+          </strong>
+        </div>
+      </div>
+
+      <div className="mf-analytics-grid">
+        {/* Donut Spending Breakdown */}
+        <section className="mf-panel">
+          <div className="mf-panel-head">
+            <div>
+              <h2>Pengeluaran per kategori</h2>
+              <small>Transfer internal tidak dihitung</small>
+            </div>
+            {overview && overview.expenseChangePercent !== null && (
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold mono"
+                style={{
+                  backgroundColor:
+                    overview.expenseChangePercent > 0
+                      ? 'var(--color-danger-bg)'
+                      : 'var(--surface2)',
+                  color:
+                    overview.expenseChangePercent > 0 ? 'var(--expense)' : 'var(--income)',
+                }}
+              >
+                {overview.expenseChangePercent > 0 ? (
+                  <TrendingUp className="w-3.5 h-3.5" />
+                ) : (
+                  <TrendingDown className="w-3.5 h-3.5" />
+                )}
+                {overview.expenseChangePercent > 0 ? '+' : ''}
+                {overview.expenseChangePercent}%
+              </span>
             )}
           </div>
-          {overview && overview.expenseChangePercent !== null && (
-            <span
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold tabular-nums"
-              style={{
-                backgroundColor:
-                  overview.expenseChangePercent > 0
-                    ? 'var(--color-danger-bg)'
-                    : 'var(--bg-surface)',
-                color:
-                  overview.expenseChangePercent > 0
-                    ? 'var(--color-expense)'
-                    : 'var(--color-income)',
-              }}
-            >
-              {overview.expenseChangePercent > 0 ? (
-                <TrendingUp className="w-3.5 h-3.5" />
-              ) : (
-                <TrendingDown className="w-3.5 h-3.5" />
-              )}
-              {overview.expenseChangePercent > 0 ? '+' : ''}
-              {overview.expenseChangePercent}% vs prev
-            </span>
+
+          {loading ? (
+            <div className="skeleton-block h-52 w-full" />
+          ) : categories.length === 0 ? (
+            <p className="text-sm py-10 text-center" style={{ color: 'var(--muted)' }}>
+              Belum ada pengeluaran tercatat di periode ini.
+            </p>
+          ) : (
+            <div className="flex flex-col sm:flex-row items-center gap-5">
+              <div className="relative h-48 w-48 shrink-0">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={categories}
+                      dataKey="total"
+                      nameKey="categoryName"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={56}
+                      outerRadius={82}
+                      paddingAngle={2}
+                      stroke="none"
+                      isAnimationActive={false}
+                    >
+                      {categories.map((entry) => (
+                        <Cell key={entry.categoryName} fill={entry.categoryColor || '#58836A'} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: 'var(--surface)',
+                        border: '1px solid var(--edge)',
+                        borderRadius: 12,
+                        fontSize: 12,
+                        color: 'var(--text)',
+                      }}
+                      formatter={(val: number) => [formatIDR(val), 'Keluar']}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-3 text-center">
+                  <span className="text-sm font-bold mono leading-tight">
+                    {formatIDR(overview?.totalExpense ?? 0, {
+                      compact: (overview?.totalExpense ?? 0) >= 10_000_000,
+                    })}
+                  </span>
+                  <span className="text-[11px]" style={{ color: 'var(--muted)' }}>
+                    Total
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex-1 w-full flex flex-col gap-2.5 min-w-0">
+                {categories.slice(0, 6).map((cat) => (
+                  <div key={cat.categoryName} className="flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: cat.categoryColor || 'var(--accent)' }}
+                      />
+                      <span className="truncate font-medium">{cat.categoryName}</span>
+                    </div>
+                    <div className="mono shrink-0">
+                      <strong>{formatIDR(cat.total)}</strong>{' '}
+                      <span style={{ color: 'var(--muted)' }}>{cat.percentage}%</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
-        </div>
+        </section>
 
-        <div className="mt-3 pt-3 border-t flex flex-wrap items-center justify-between gap-2 text-xs" style={{ borderColor: 'var(--border-subtle)' }}>
-          <span style={{ color: 'var(--text-secondary)' }}>
-            Income:{' '}
-            <strong className="tabular-nums" style={{ color: 'var(--color-income)' }}>
-              {formatIDR(overview?.totalIncome ?? 0)}
-            </strong>
-          </span>
-          <span style={{ color: 'var(--text-secondary)' }}>
-            Net cash flow:{' '}
-            <strong
-              className="tabular-nums"
-              style={{
-                color:
-                  (overview?.netCashFlow ?? 0) >= 0 ? 'var(--color-income)' : 'var(--color-expense)',
-              }}
-            >
-              {formatIDR(overview?.netCashFlow ?? 0, { signed: true })}
-            </strong>
-          </span>
-        </div>
-      </Card>
+        {/* Key Deterministic Insights */}
+        <section className="mf-panel">
+          <div className="mf-panel-head">
+            <div>
+              <h2>Ringkasan pengeluaran</h2>
+              <small>Dihitung langsung dari catatan transaksi</small>
+            </div>
+          </div>
 
-      {/* Spending Breakdown Donut + Category List */}
-      <Card>
-        <h2 className="text-sm font-semibold mb-3">Spending Breakdown</h2>
+          {loading || !overview ? (
+            <div className="flex flex-col gap-2.5">
+              <div className="skeleton-block h-14 w-full" />
+              <div className="skeleton-block h-14 w-full" />
+              <div className="skeleton-block h-14 w-full" />
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              <div
+                className="flex items-center gap-3 rounded-2xl border p-3"
+                style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
+              >
+                <div className="mf-row-icon">
+                  <Flame className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <small className="text-xs block" style={{ color: 'var(--muted)' }}>
+                    Kategori terbesar
+                  </small>
+                  <strong className="text-sm truncate block">
+                    {overview.largestCategory
+                      ? `${overview.largestCategory.name} · ${formatIDR(overview.largestCategory.amount)} (${overview.largestCategory.percentage}%)`
+                      : 'Belum ada pengeluaran'}
+                  </strong>
+                </div>
+              </div>
 
-        {loading ? (
-          <div className="skeleton-block h-48 w-full" />
-        ) : categories.length === 0 ? (
-          <p className="text-sm py-8 text-center" style={{ color: 'var(--text-secondary)' }}>
-            No expenses recorded in this period. Transfers are excluded from spending.
-          </p>
-        ) : (
-          <div className="flex flex-col gap-5">
-            <div className="relative h-52 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={categories}
-                    dataKey="total"
-                    nameKey="categoryName"
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={62}
-                    outerRadius={88}
-                    paddingAngle={2}
-                    stroke="none"
-                    isAnimationActive={false}
-                  >
-                    {categories.map((entry) => (
-                      <Cell key={entry.categoryName} fill={entry.categoryColor || '#58836A'} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'var(--bg-elevated)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: 12,
-                      fontSize: 12,
-                      color: 'var(--text-main)',
-                    }}
-                    formatter={(val: number) => [formatIDR(val), 'Spent']}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                <span className="text-base font-bold tabular-nums">
-                  {formatIDR(overview?.totalExpense ?? 0, { compact: (overview?.totalExpense ?? 0) >= 10_000_000 })}
+              <div
+                className="flex items-center gap-3 rounded-2xl border p-3"
+                style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
+              >
+                <div className="mf-row-icon">
+                  <Calendar className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <small className="text-xs block" style={{ color: 'var(--muted)' }}>
+                    Rata-rata hari aktif ({overview.recordedDaysCount} hari)
+                  </small>
+                  <strong className="text-sm mono">
+                    {overview.averageDailySpending !== null
+                      ? formatIDR(overview.averageDailySpending)
+                      : '—'}
+                  </strong>
+                </div>
+              </div>
+
+              <div
+                className="flex items-center gap-3 rounded-2xl border p-3"
+                style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
+              >
+                <div className="mf-row-icon">
+                  <Receipt className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <small className="text-xs block" style={{ color: 'var(--muted)' }}>
+                    Pengeluaran terbesar
+                  </small>
+                  <strong className="text-sm truncate block mono">
+                    {overview.largestExpense
+                      ? `${overview.largestExpense.merchant} · ${formatIDR(overview.largestExpense.amount)}`
+                      : '—'}
+                  </strong>
+                </div>
+              </div>
+
+              <div
+                className="flex items-center gap-3 rounded-2xl border p-3"
+                style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
+              >
+                <div className="mf-row-icon">
+                  <Store className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <small className="text-xs block" style={{ color: 'var(--muted)' }}>
+                    Merchant tersering
+                  </small>
+                  <strong className="text-sm truncate block">
+                    {overview.mostFrequentMerchant
+                      ? `${overview.mostFrequentMerchant.merchant} (${overview.mostFrequentMerchant.count}× · ${formatIDR(overview.mostFrequentMerchant.totalAmount)})`
+                      : '—'}
+                  </strong>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Income vs Expenses Trend */}
+        <section className="mf-panel mf-wide">
+          <div className="mf-panel-head flex-wrap">
+            <div>
+              <h2>Pemasukan vs Pengeluaran</h2>
+              <div className="flex items-center gap-3 text-xs mt-1" style={{ color: 'var(--muted)' }}>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: 'var(--income)' }} />
+                  Pemasukan
                 </span>
-                <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                  Total
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: 'var(--expense)' }} />
+                  Pengeluaran
                 </span>
               </div>
             </div>
 
-            <div className="flex flex-col gap-3">
+            <div className="mf-seg" role="group" aria-label="Granularitas grafik">
+              {(
+                [
+                  { id: 'daily', label: 'Harian' },
+                  { id: 'weekly', label: 'Mingguan' },
+                  { id: 'monthly', label: 'Bulanan' },
+                ] as const
+              ).map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => setGranularity(g.id)}
+                  className={granularity === g.id ? 'active' : ''}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="h-52 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={trends} margin={{ top: 8, right: 8, left: -14, bottom: 0 }}>
+                <XAxis
+                  dataKey="label"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: 'var(--muted)', fontSize: 11 }}
+                />
+                <YAxis
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: 'var(--soft)', fontSize: 10 }}
+                  tickFormatter={(v: number) => (v === 0 ? '0' : `${Math.round(v / 1000)}rb`)}
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: 'var(--surface)',
+                    border: '1px solid var(--edge)',
+                    borderRadius: 12,
+                    fontSize: 12,
+                    color: 'var(--text)',
+                  }}
+                  formatter={(val: number, name: string) => [
+                    formatIDR(val),
+                    name === 'income' ? 'Pemasukan' : 'Pengeluaran',
+                  ]}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="income"
+                  stroke="#a5e9b5"
+                  fill="#a5e9b5"
+                  fillOpacity={0.14}
+                  strokeWidth={2.2}
+                  isAnimationActive={false}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="expense"
+                  stroke="#f0b2a4"
+                  fill="#f0b2a4"
+                  fillOpacity={0.18}
+                  strokeWidth={2.2}
+                  isAnimationActive={false}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+
+        {/* Detailed Category Meters */}
+        {categories.length > 0 && (
+          <section className="mf-panel">
+            <div className="mf-panel-head">
+              <h2>Rincian kategori</h2>
+            </div>
+            <div className="flex flex-col gap-3.5">
               {categories.map((cat) => (
                 <div key={cat.categoryName} className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-sm">
+                  <div className="flex items-center justify-between gap-2 text-sm">
                     <div className="flex items-center gap-2 min-w-0">
                       <DynamicIcon
                         name={cat.categoryIcon}
                         className="w-4 h-4 shrink-0"
-                        style={{ color: cat.categoryColor || 'var(--accent-primary)' }}
+                        style={{ color: cat.categoryColor || 'var(--accent)' }}
                       />
-                      <span className="truncate font-medium">{cat.categoryName}</span>
+                      <span className="truncate font-semibold">{cat.categoryName}</span>
                     </div>
-                    <div className="tabular-nums text-xs sm:text-sm shrink-0">
-                      <span className="font-semibold">{formatIDR(cat.total)}</span>{' '}
-                      <span style={{ color: 'var(--text-secondary)' }}>({cat.percentage}%)</span>
+                    <div className="mono text-xs shrink-0">
+                      <strong>{formatIDR(cat.total)}</strong>{' '}
+                      <span style={{ color: 'var(--muted)' }}>({cat.percentage}%)</span>
                     </div>
                   </div>
-                  <div className="h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--bg-input)' }}>
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${Math.max(2, cat.percentage)}%`,
-                        backgroundColor: cat.categoryColor || 'var(--accent-primary)',
-                      }}
-                    />
+                  <Meter
+                    value={cat.percentage}
+                    limit={100}
+                    color={cat.categoryColor || 'var(--accent)'}
+                    label={cat.categoryName}
+                  />
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Spending by Wallet */}
+        {wallets.length > 0 && (
+          <section className="mf-panel">
+            <div className="mf-panel-head">
+              <h2>Pengeluaran per dompet</h2>
+            </div>
+            <div>
+              {wallets.map((w) => (
+                <div key={w.walletId} className="mf-row !cursor-default">
+                  <div className="mf-row-icon" style={{ color: w.color || 'var(--accent)' }}>
+                    <DynamicIcon name={w.icon} className="w-4 h-4" />
+                  </div>
+                  <div className="mf-row-body">
+                    <div className="mf-row-title">{w.walletName}</div>
+                    <div className="mf-row-sub">
+                      {w.transactionCount} transaksi · Saldo {formatIDR(w.currentBalance)}
+                    </div>
+                  </div>
+                  <div className="mf-row-amount mono">
+                    <div className="negative">{formatIDR(w.expense)}</div>
+                    {w.income > 0 && (
+                      <div className="text-[11px] positive">+{formatIDR(w.income)}</div>
+                    )}
                   </div>
                 </div>
               ))}
             </div>
-          </div>
+          </section>
         )}
-      </Card>
-
-      {/* Income vs Expenses Trend */}
-      <Card>
-        <div className="flex items-center justify-between gap-2 mb-3">
-          <div>
-            <h2 className="text-sm font-semibold">Income vs Expenses</h2>
-            <div className="flex items-center gap-3 text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-              <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--color-income)' }} />
-                Income
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--color-expense)' }} />
-                Expenses
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1 p-0.5 rounded-xl border" style={{ borderColor: 'var(--border-subtle)' }}>
-            {(['daily', 'weekly', 'monthly'] as const).map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setGranularity(g)}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-medium capitalize"
-                style={{
-                  backgroundColor: granularity === g ? 'var(--bg-card)' : 'transparent',
-                  color: granularity === g ? 'var(--accent-primary)' : 'var(--text-secondary)',
-                }}
-              >
-                {g}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="h-44 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={trends} margin={{ top: 8, right: 6, left: -18, bottom: 0 }}>
-              <XAxis
-                dataKey="label"
-                axisLine={false}
-                tickLine={false}
-                tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
-              />
-              <YAxis
-                axisLine={false}
-                tickLine={false}
-                tick={{ fill: 'var(--text-muted)', fontSize: 10 }}
-                tickFormatter={(v: number) => (v === 0 ? '0' : `${Math.round(v / 1000)}k`)}
-              />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: 'var(--bg-elevated)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 12,
-                  fontSize: 12,
-                  color: 'var(--text-main)',
-                }}
-                formatter={(val: number, name: string) => [
-                  formatIDR(val),
-                  name === 'income' ? 'Income' : 'Expenses',
-                ]}
-              />
-              <Area
-                type="monotone"
-                dataKey="income"
-                stroke="#A5E9B5"
-                fill="#A5E9B5"
-                fillOpacity={0.14}
-                strokeWidth={2}
-                isAnimationActive={false}
-              />
-              <Area
-                type="monotone"
-                dataKey="expense"
-                stroke="#F0B2A4"
-                fill="#F0B2A4"
-                fillOpacity={0.18}
-                strokeWidth={2}
-                isAnimationActive={false}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
-      </Card>
-
-      {/* Deterministic Financial Insights */}
-      {overview && (
-        <Card>
-          <h2 className="text-sm font-semibold mb-3">Key Insights</h2>
-          <div className="grid grid-cols-2 gap-3 text-xs">
-            <div className="rounded-xl p-3 border" style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}>
-              <div style={{ color: 'var(--text-secondary)' }}>Largest Category</div>
-              <div className="font-semibold text-sm mt-1 truncate">
-                {overview.largestCategory ? overview.largestCategory.name : '—'}
-              </div>
-              <div className="tabular-nums mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                {overview.largestCategory
-                  ? `${formatIDR(overview.largestCategory.amount)} (${overview.largestCategory.percentage}%)`
-                  : 'No expenses'}
-              </div>
-            </div>
-
-            <div className="rounded-xl p-3 border" style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}>
-              <div style={{ color: 'var(--text-secondary)' }}>Avg Recorded Day</div>
-              <div className="font-semibold text-sm tabular-nums mt-1">
-                {overview.averageDailySpending !== null ? formatIDR(overview.averageDailySpending) : '—'}
-              </div>
-              <div className="mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                Across {overview.recordedDaysCount} active {overview.recordedDaysCount === 1 ? 'day' : 'days'}
-              </div>
-            </div>
-
-            <div className="rounded-xl p-3 border" style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}>
-              <div style={{ color: 'var(--text-secondary)' }}>Largest Expense</div>
-              <div className="font-semibold text-sm tabular-nums mt-1">
-                {overview.largestExpense ? formatIDR(overview.largestExpense.amount) : '—'}
-              </div>
-              <div className="truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                {overview.largestExpense ? overview.largestExpense.merchant : 'No expenses'}
-              </div>
-            </div>
-
-            <div className="rounded-xl p-3 border" style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}>
-              <div style={{ color: 'var(--text-secondary)' }}>Most Frequent</div>
-              <div className="font-semibold text-sm truncate mt-1">
-                {overview.mostFrequentMerchant ? overview.mostFrequentMerchant.merchant : '—'}
-              </div>
-              <div className="mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                {overview.mostFrequentMerchant
-                  ? `${overview.mostFrequentMerchant.count}× (${formatIDR(overview.mostFrequentMerchant.totalAmount)})`
-                  : 'No data'}
-              </div>
-            </div>
-
-            <div className="rounded-xl p-3 border" style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}>
-              <div style={{ color: 'var(--text-secondary)' }}>Highest Spending Day</div>
-              <div className="font-semibold text-sm tabular-nums mt-1">
-                {overview.highestSpendingDay ? formatIDR(overview.highestSpendingDay.amount) : '—'}
-              </div>
-              <div className="mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                {overview.highestSpendingDay ? overview.highestSpendingDay.date : 'No expenses'}
-              </div>
-            </div>
-
-            <div className="rounded-xl p-3 border" style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}>
-              <div style={{ color: 'var(--text-secondary)' }}>Transactions</div>
-              <div className="font-semibold text-sm tabular-nums mt-1">
-                {overview.transactionCount} total
-              </div>
-              <div className="mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                {overview.budgetUtilization
-                  ? `Budget ${overview.budgetUtilization.utilizationPercent}% used`
-                  : `${overview.expenseCount} expenses`}
-              </div>
-            </div>
-          </div>
-        </Card>
-      )}
-
-      {/* Spending by Wallet */}
-      {wallets.length > 0 && (
-        <Card>
-          <h2 className="text-sm font-semibold mb-2">Spending by Wallet</h2>
-          <div className="divide-y divide-[var(--border-subtle)]">
-            {wallets.map((w) => (
-              <div key={w.walletId} className="py-2.5 flex items-center justify-between text-sm">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <DynamicIcon name={w.icon} className="w-4 h-4 shrink-0" style={{ color: w.color }} />
-                  <div className="min-w-0">
-                    <div className="font-medium truncate">{w.walletName}</div>
-                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      {w.transactionCount} tx · Bal {formatIDR(w.currentBalance)}
-                    </div>
-                  </div>
-                </div>
-                <div className="text-right tabular-nums shrink-0">
-                  <div className="font-semibold" style={{ color: 'var(--color-expense)' }}>
-                    {formatIDR(w.expense)}
-                  </div>
-                  {w.income > 0 && (
-                    <div className="text-[11px]" style={{ color: 'var(--color-income)' }}>
-                      +{formatIDR(w.income)}
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
+      </div>
     </div>
   );
 }

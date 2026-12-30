@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeftRight,
+  Download,
   Edit3,
   Filter,
-  Plus,
   Search,
   Trash2,
   X,
@@ -20,15 +20,17 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { api } from '../services/api';
-import { Button, Card, ConfirmDialog, EmptyState, ModalSheet } from '../components/ui';
+import { Button, ConfirmDialog, EmptyState, ModalSheet, PageHeader } from '../components/ui';
 import { TransactionRow } from '../components/TransactionRow';
 
 const PAGE_SIZE = 30;
 
 export function TransactionsPage() {
-  const { user } = useAuth();
+  const { user, dataVersion, notifyDataChanged } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
+  const initialWallet = (location.state as { walletId?: string } | null)?.walletId || '';
   const tz = user?.timezone || 'Asia/Jakarta';
 
   const [items, setItems] = useState<Transaction[]>([]);
@@ -39,7 +41,7 @@ export function TransactionsPage() {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<TransactionType | ''>('');
-  const [walletFilter, setWalletFilter] = useState('');
+  const [walletFilter, setWalletFilter] = useState(initialWallet);
   const [categoryFilter, setCategoryFilter] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -85,7 +87,7 @@ export function TransactionsPage() {
         setItems((prev) => (append ? [...prev, ...res.items] : res.items));
         setTotal(res.total);
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Failed to load transactions', 'error');
+        showToast(err instanceof Error ? err.message : 'Gagal memuat transaksi', 'error');
       } finally {
         setLoading(false);
         setLoadingMore(false);
@@ -96,18 +98,30 @@ export function TransactionsPage() {
 
   useEffect(() => {
     void fetchList(0, false);
-  }, [fetchList]);
+  }, [fetchList, dataVersion]);
 
   const activeFilterCount = [typeFilter, walletFilter, categoryFilter, startDate, endDate].filter(
     Boolean
   ).length;
+
+  const summary = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    let transfer = 0;
+    for (const tx of items) {
+      if (tx.transactionType === 'income') income += tx.amount;
+      else if (tx.transactionType === 'expense') expense += tx.amount;
+      else transfer += tx.amount;
+    }
+    return { income, expense, transfer };
+  }, [items]);
 
   const grouped = useMemo(() => {
     const todayKey = getDateKeyInTz(new Date(), tz);
     const yesterdayKey = shiftDateKey(todayKey, -1);
 
     if (sort === 'amount_desc' || sort === 'amount_asc') {
-      return [{ key: 'sorted', label: `${total} TRANSACTIONS`, items }];
+      return [{ key: 'sorted', label: `${total} TRANSAKSI`, items }];
     }
 
     const groups: Array<{ key: string; label: string; items: Transaction[] }> = [];
@@ -135,12 +149,13 @@ export function TransactionsPage() {
     setDeleting(true);
     try {
       await api.deleteTransaction(deleteTarget.id);
-      showToast('Transaction deleted');
+      showToast('Transaksi dihapus.');
       setDeleteTarget(null);
       setSelectedTx(null);
+      notifyDataChanged();
       void fetchList(0, false);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to delete', 'error');
+      showToast(err instanceof Error ? err.message : 'Gagal menghapus', 'error');
     } finally {
       setDeleting(false);
     }
@@ -155,148 +170,168 @@ export function TransactionsPage() {
     setSort('newest');
   }
 
+  const csvUrl = `/api/export/transactions${
+    startDate || endDate
+      ? `?${new URLSearchParams({
+          ...(startDate ? { startDate } : {}),
+          ...(endDate ? { endDate } : {}),
+        }).toString()}`
+      : ''
+  }`;
+
   return (
-    <div className="flex flex-col gap-4">
-      <header className="flex items-center justify-between pt-1">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">History</h1>
-          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            {total} recorded {total === 1 ? 'transaction' : 'transactions'}
-          </p>
+    <div className="page-enter">
+      <PageHeader
+        title="Riwayat transaksi"
+        subtitle={`${total} transaksi tercatat`}
+      />
+
+      {/* Summary Metric Row */}
+      <div className="mf-metric-row">
+        <div className="mf-metric">
+          <small>Pemasukan</small>
+          <strong className="positive mono">{formatIDR(summary.income)}</strong>
         </div>
-        <Button size="sm" onClick={() => navigate('/transactions/new')}>
-          <Plus className="w-4 h-4" /> Add
-        </Button>
-      </header>
-
-      {/* Search & Filter Row */}
-      <search className="flex items-center gap-2">
-        <div
-          className="flex-1 flex items-center gap-2 px-3.5 rounded-2xl border min-h-[46px]"
-          style={{
-            backgroundColor: 'var(--bg-surface)',
-            borderColor: 'var(--border-subtle)',
-          }}
-        >
-          <Search className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
-          <input
-            type="search"
-            aria-label="Search transactions"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search merchant or note..."
-            className="w-full bg-transparent border-0 outline-none text-sm"
-          />
-          {search && (
-            <button
-              type="button"
-              aria-label="Clear search"
-              onClick={() => setSearch('')}
-              className="p-1"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+        <div className="mf-metric">
+          <small>Pengeluaran</small>
+          <strong className="negative mono">{formatIDR(summary.expense)}</strong>
         </div>
+        <div className="mf-metric">
+          <small>Transfer</small>
+          <strong className="mono">{formatIDR(summary.transfer)}</strong>
+        </div>
+      </div>
 
-        <button
-          type="button"
-          onClick={() => setFilterOpen(true)}
-          aria-label="Open filters"
-          className="min-h-[46px] px-3.5 rounded-2xl border flex items-center gap-1.5 text-sm font-medium shrink-0"
-          style={{
-            backgroundColor: activeFilterCount > 0 ? 'var(--bg-card)' : 'var(--bg-surface)',
-            borderColor: activeFilterCount > 0 ? 'var(--accent-primary)' : 'var(--border-subtle)',
-            color: activeFilterCount > 0 ? 'var(--accent-primary)' : 'var(--text-main)',
-          }}
-        >
-          <Filter className="w-4 h-4" />
-          <span>Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
-        </button>
-      </search>
+      {/* Search, Filter & Type Controls */}
+      <div className="flex flex-col gap-3 mb-4">
+        <search className="flex items-center gap-2">
+          <div
+            className="flex-1 flex items-center gap-2 px-3.5 rounded-[14px] border min-h-[44px]"
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--line)',
+            }}
+          >
+            <Search className="w-4 h-4 shrink-0" style={{ color: 'var(--soft)' }} />
+            <input
+              type="search"
+              aria-label="Cari transaksi"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari merchant atau catatan..."
+              className="w-full bg-transparent border-0 outline-none text-sm"
+            />
+            {search && (
+              <button
+                type="button"
+                aria-label="Hapus pencarian"
+                onClick={() => setSearch('')}
+                className="p-1"
+                style={{ color: 'var(--soft)' }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
 
-      {/* Quick Type Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-        {(
-          [
-            { value: '', label: 'All' },
-            { value: 'expense', label: 'Expenses' },
-            { value: 'income', label: 'Income' },
-            { value: 'transfer', label: 'Transfers' },
-          ] as const
-        ).map((pill) => {
-          const active = typeFilter === pill.value;
-          return (
-            <button
-              key={pill.label}
-              type="button"
-              onClick={() => setTypeFilter(pill.value)}
-              className="min-h-[36px] px-3.5 rounded-xl border text-xs font-medium shrink-0"
-              style={{
-                backgroundColor: active ? 'var(--bg-card)' : 'var(--bg-surface)',
-                borderColor: active ? 'var(--accent-primary)' : 'var(--border-subtle)',
-                color: active ? 'var(--accent-primary)' : 'var(--text-secondary)',
-              }}
-            >
-              {pill.label}
-            </button>
-          );
-        })}
+          <Button
+            variant="secondary"
+            onClick={() => setFilterOpen(true)}
+            aria-label="Buka filter"
+            style={
+              activeFilterCount > 0
+                ? { borderColor: 'var(--accent)', color: 'var(--accent)' }
+                : undefined
+            }
+          >
+            <Filter className="w-4 h-4" />
+            <span>Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+          </Button>
+        </search>
+
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="mf-seg flex-1 max-w-md" role="group" aria-label="Filter jenis transaksi">
+            {(
+              [
+                { value: '', label: 'Semua' },
+                { value: 'expense', label: 'Keluar' },
+                { value: 'income', label: 'Masuk' },
+                { value: 'transfer', label: 'Transfer' },
+              ] as const
+            ).map((pill) => (
+              <button
+                key={pill.label}
+                type="button"
+                onClick={() => setTypeFilter(pill.value)}
+                className={typeFilter === pill.value ? 'active' : ''}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => window.location.assign(csvUrl)}
+            className="mf-link"
+          >
+            <Download className="w-4 h-4" /> Export CSV
+          </button>
+        </div>
       </div>
 
       {/* Transaction Groups */}
       {loading ? (
-        <Card className="flex flex-col gap-3">
+        <section className="mf-panel flex flex-col gap-3">
           <div className="skeleton-block h-14 w-full" />
           <div className="skeleton-block h-14 w-full" />
           <div className="skeleton-block h-14 w-full" />
-        </Card>
+        </section>
       ) : items.length === 0 ? (
-        <EmptyState
-          icon={<ArrowLeftRight className="w-5 h-5" />}
-          title="No matching transactions"
-          description={
-            activeFilterCount > 0 || debouncedSearch
-              ? 'Try clearing your search or filters.'
-              : 'Your recorded expenses, income, and transfers will appear here.'
-          }
-          action={
-            activeFilterCount > 0 || debouncedSearch ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setSearch('');
-                  clearFilters();
-                }}
-              >
-                Reset Filters
-              </Button>
-            ) : (
-              <Button size="sm" onClick={() => navigate('/transactions/new')}>
-                Add Transaction
-              </Button>
-            )
-          }
-        />
+        <section className="mf-panel">
+          <EmptyState
+            icon={<ArrowLeftRight className="w-5 h-5" />}
+            title="Tidak ada transaksi yang cocok"
+            description={
+              activeFilterCount > 0 || debouncedSearch
+                ? 'Coba bersihkan kata kunci atau filter pencarian.'
+                : 'Semua pengeluaran, pemasukan, dan transfer yang kamu catat akan tampil di sini.'
+            }
+            action={
+              activeFilterCount > 0 || debouncedSearch ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setSearch('');
+                    clearFilters();
+                  }}
+                >
+                  Reset filter
+                </Button>
+              ) : (
+                <Button size="sm" onClick={() => navigate('/transactions/new')}>
+                  Catat transaksi
+                </Button>
+              )
+            }
+          />
+        </section>
       ) : (
         <div className="flex flex-col gap-4">
           {grouped.map((group) => (
-            <section key={group.key} className="flex flex-col gap-1.5">
-              <h2
-                className="text-[11px] font-semibold tracking-wider px-1"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                {group.label}
-              </h2>
-              <Card className="py-1.5 px-4">
-                <div className="divide-y divide-[var(--border-subtle)]">
-                  {group.items.map((tx) => (
-                    <TransactionRow key={tx.id} tx={tx} onClick={() => setSelectedTx(tx)} />
-                  ))}
-                </div>
-              </Card>
+            <section key={group.key} className="mf-panel">
+              <div className="mf-panel-head !mb-2">
+                <h2 className="!text-xs uppercase tracking-wider" style={{ color: 'var(--soft)' }}>
+                  {group.label}
+                </h2>
+                <small>{group.items.length} item</small>
+              </div>
+              <div>
+                {group.items.map((tx) => (
+                  <TransactionRow key={tx.id} tx={tx} onClick={() => setSelectedTx(tx)} />
+                ))}
+              </div>
             </section>
           ))}
 
@@ -306,48 +341,48 @@ export function TransactionsPage() {
               onClick={() => void fetchList(items.length, true)}
               disabled={loadingMore}
             >
-              {loadingMore ? 'Loading...' : `Load More (${total - items.length} remaining)`}
+              {loadingMore ? 'Memuat...' : `Muat lagi (${total - items.length} tersisa)`}
             </Button>
           )}
         </div>
       )}
 
       {/* Filter Sheet */}
-      <ModalSheet open={filterOpen} onClose={() => setFilterOpen(false)} title="Filter & Sort">
+      <ModalSheet open={filterOpen} onClose={() => setFilterOpen(false)} title="Filter & Urutkan">
         <div className="flex flex-col gap-3.5">
           <div className="flex flex-col gap-1">
-            <label htmlFor="f-wallet" className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-              Wallet
+            <label htmlFor="f-wallet" className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+              Dompet
             </label>
             <select
               id="f-wallet"
               value={walletFilter}
               onChange={(e) => setWalletFilter(e.target.value)}
               className="min-h-[46px] px-3 rounded-xl border"
-              style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
+              style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
             >
-              <option value="">All wallets</option>
+              <option value="">Semua dompet</option>
               {wallets.map((w) => (
                 <option key={w.id} value={w.id}>
-                  {w.name} {w.isArchived ? '(Archived)' : ''}
+                  {w.name} {w.isArchived ? '(Arsip)' : ''}
                 </option>
               ))}
             </select>
           </div>
 
           <div className="flex flex-col gap-1">
-            <label htmlFor="f-cat" className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-              Category
+            <label htmlFor="f-cat" className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+              Kategori
             </label>
             <select
               id="f-cat"
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
               className="min-h-[46px] px-3 rounded-xl border"
-              style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
+              style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
             >
-              <option value="">All categories</option>
-              <option value="uncategorized">Uncategorized</option>
+              <option value="">Semua kategori</option>
+              <option value="uncategorized">Tanpa kategori</option>
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} ({c.transactionType})
@@ -358,8 +393,8 @@ export function TransactionsPage() {
 
           <div className="grid grid-cols-2 gap-3">
             <div className="flex flex-col gap-1">
-              <label htmlFor="f-start" className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-                From Date
+              <label htmlFor="f-start" className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+                Dari tanggal
               </label>
               <input
                 id="f-start"
@@ -367,12 +402,12 @@ export function TransactionsPage() {
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
                 className="min-h-[46px] px-3 rounded-xl border"
-                style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
+                style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
               />
             </div>
             <div className="flex flex-col gap-1">
-              <label htmlFor="f-end" className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-                To Date
+              <label htmlFor="f-end" className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+                Sampai tanggal
               </label>
               <input
                 id="f-end"
@@ -380,26 +415,26 @@ export function TransactionsPage() {
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
                 className="min-h-[46px] px-3 rounded-xl border"
-                style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
+                style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
               />
             </div>
           </div>
 
           <div className="flex flex-col gap-1">
-            <label htmlFor="f-sort" className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-              Sort By
+            <label htmlFor="f-sort" className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+              Urutkan
             </label>
             <select
               id="f-sort"
               value={sort}
               onChange={(e) => setSort(e.target.value as typeof sort)}
               className="min-h-[46px] px-3 rounded-xl border"
-              style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
+              style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
             >
-              <option value="newest">Newest first</option>
-              <option value="oldest">Oldest first</option>
-              <option value="amount_desc">Largest amount</option>
-              <option value="amount_asc">Smallest amount</option>
+              <option value="newest">Terbaru dulu</option>
+              <option value="oldest">Terlama dulu</option>
+              <option value="amount_desc">Nominal terbesar</option>
+              <option value="amount_asc">Nominal terkecil</option>
             </select>
           </div>
 
@@ -407,7 +442,7 @@ export function TransactionsPage() {
             <Button variant="secondary" onClick={clearFilters}>
               Reset
             </Button>
-            <Button onClick={() => setFilterOpen(false)}>Apply</Button>
+            <Button onClick={() => setFilterOpen(false)}>Terapkan</Button>
           </div>
         </div>
       </ModalSheet>
@@ -416,28 +451,26 @@ export function TransactionsPage() {
       <ModalSheet
         open={Boolean(selectedTx)}
         onClose={() => setSelectedTx(null)}
-        title={selectedTx?.merchant || 'Transaction Details'}
+        title={selectedTx?.merchant || 'Detail transaksi'}
         subtitle={selectedTx ? formatDateTimeInTz(selectedTx.transactionDatetime, tz) : undefined}
       >
         {selectedTx && (
           <div className="flex flex-col gap-4">
             <div
               className="rounded-2xl p-4 text-center border"
-              style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+              style={{ backgroundColor: 'var(--surface2)', borderColor: 'var(--edge)' }}
             >
-              <div className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-secondary)' }}>
+              <div className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--muted)' }}>
                 {selectedTx.transactionType}
               </div>
               <div
-                className="text-3xl font-bold tabular-nums"
-                style={{
-                  color:
-                    selectedTx.transactionType === 'income'
-                      ? 'var(--color-income)'
-                      : selectedTx.transactionType === 'expense'
-                        ? 'var(--color-expense)'
-                        : 'var(--color-transfer)',
-                }}
+                className={`text-3xl font-bold mono ${
+                  selectedTx.transactionType === 'income'
+                    ? 'positive'
+                    : selectedTx.transactionType === 'expense'
+                      ? 'negative'
+                      : ''
+                }`}
               >
                 {selectedTx.transactionType === 'income'
                   ? formatIDR(selectedTx.amount, { signed: true })
@@ -447,10 +480,10 @@ export function TransactionsPage() {
               </div>
             </div>
 
-            <dl className="divide-y text-sm" style={{ borderColor: 'var(--border-subtle)' }}>
+            <dl className="divide-y text-sm" style={{ borderColor: 'var(--line)' }}>
               <div className="flex justify-between py-2.5">
-                <dt style={{ color: 'var(--text-secondary)' }}>Wallet</dt>
-                <dd className="font-medium">
+                <dt style={{ color: 'var(--muted)' }}>Dompet</dt>
+                <dd className="font-semibold">
                   {selectedTx.transactionType === 'transfer'
                     ? `${selectedTx.walletName} → ${selectedTx.destinationWalletName}`
                     : selectedTx.walletName}
@@ -458,34 +491,31 @@ export function TransactionsPage() {
               </div>
               {selectedTx.transactionType !== 'transfer' && (
                 <div className="flex justify-between py-2.5">
-                  <dt style={{ color: 'var(--text-secondary)' }}>Category</dt>
-                  <dd className="font-medium">{selectedTx.categoryName || 'Uncategorized'}</dd>
+                  <dt style={{ color: 'var(--muted)' }}>Kategori</dt>
+                  <dd className="font-semibold">{selectedTx.categoryName || 'Tanpa kategori'}</dd>
                 </div>
               )}
               <div className="flex justify-between py-2.5">
-                <dt style={{ color: 'var(--text-secondary)' }}>Input Source</dt>
-                <dd className="font-medium capitalize">{selectedTx.inputSource.replace('_', ' ')}</dd>
+                <dt style={{ color: 'var(--muted)' }}>Sumber input</dt>
+                <dd className="font-semibold capitalize">{selectedTx.inputSource.replace('_', ' ')}</dd>
               </div>
               {selectedTx.receiptReference && (
                 <div className="flex justify-between py-2.5">
-                  <dt style={{ color: 'var(--text-secondary)' }}>Reference</dt>
-                  <dd className="font-mono text-xs">{selectedTx.receiptReference}</dd>
+                  <dt style={{ color: 'var(--muted)' }}>Referensi</dt>
+                  <dd className="mono text-xs">{selectedTx.receiptReference}</dd>
                 </div>
               )}
               {selectedTx.notes && (
                 <div className="py-2.5">
-                  <dt className="mb-1" style={{ color: 'var(--text-secondary)' }}>Notes</dt>
+                  <dt className="mb-1" style={{ color: 'var(--muted)' }}>Catatan</dt>
                   <dd className="text-sm">{selectedTx.notes}</dd>
                 </div>
               )}
             </dl>
 
             <div className="grid grid-cols-2 gap-2.5 pt-1">
-              <Button
-                variant="danger"
-                onClick={() => setDeleteTarget(selectedTx)}
-              >
-                <Trash2 className="w-4 h-4" /> Delete
+              <Button variant="danger" onClick={() => setDeleteTarget(selectedTx)}>
+                <Trash2 className="w-4 h-4" /> Hapus
               </Button>
               <Button
                 onClick={() => {
@@ -505,9 +535,9 @@ export function TransactionsPage() {
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => void handleDeleteConfirmed()}
-        title="Delete Transaction?"
-        message={`Delete "${deleteTarget?.merchant}" (${deleteTarget ? formatIDR(deleteTarget.amount) : ''})? Wallet balances will be recalculated immediately.`}
-        confirmLabel="Delete"
+        title="Hapus transaksi?"
+        message={`Hapus "${deleteTarget?.merchant}" (${deleteTarget ? formatIDR(deleteTarget.amount) : ''})? Saldo dompet dan analitik akan dihitung ulang otomatis.`}
+        confirmLabel="Hapus"
         destructive
         loading={deleting}
       />

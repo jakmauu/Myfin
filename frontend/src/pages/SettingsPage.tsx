@@ -2,10 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
-  ArrowLeft,
   ChevronRight,
   Database,
   Download,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   KeyRound,
   LogOut,
@@ -15,34 +16,42 @@ import {
   Tag,
   Upload,
   Wallet as WalletIcon,
+  ZapOff,
 } from 'lucide-react';
 import type { Wallet } from '@myfin/shared';
 import { getPeriodInTz, SUPPORTED_TIMEZONES } from '@myfin/shared';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { api, ApiError } from '../services/api';
-import { Button, Card, ConfirmDialog, ModalSheet } from '../components/ui';
+import { Button, ConfirmDialog, ModalSheet, PageHeader } from '../components/ui';
 
 export function SettingsPage() {
-  const { user, version, theme, updateSettings, logout } = useAuth();
+  const {
+    user,
+    version,
+    theme,
+    motion,
+    hideBalance,
+    toggleMotion,
+    toggleHideBalance,
+    updateSettings,
+    logout,
+  } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
   const tz = user?.timezone || 'Asia/Jakarta';
   const [wallets, setWallets] = useState<Wallet[]>([]);
 
-  // Export date range
   const [exportStart, setExportStart] = useState('');
   const [exportEnd, setExportEnd] = useState('');
   const [reportPeriod, setReportPeriod] = useState(() => getPeriodInTz(new Date(), tz));
 
-  // Password change modal
   const [pwOpen, setPwOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [changingPw, setChangingPw] = useState(false);
 
-  // Restore backup confirmation
   const restoreInputRef = useRef<HTMLInputElement>(null);
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [restoring, setRestoring] = useState(false);
@@ -59,25 +68,25 @@ export function SettingsPage() {
       await updateSettings(patch);
       showToast(toastMsg);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to save setting', 'error');
+      showToast(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan', 'error');
     }
   }
 
   async function handleChangePassword(e: React.FormEvent) {
     e.preventDefault();
     if (newPassword.length < 10) {
-      showToast('New password must be at least 10 characters.', 'error');
+      showToast('Kata sandi baru minimal 10 karakter.', 'error');
       return;
     }
     setChangingPw(true);
     try {
       await api.changePassword(currentPassword, newPassword);
-      showToast('Password updated. Other sessions signed out.');
+      showToast('Kata sandi diperbarui. Sesi lain dikeluarkan.');
       setPwOpen(false);
       setCurrentPassword('');
       setNewPassword('');
     } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Failed to change password', 'error');
+      showToast(err instanceof ApiError ? err.message : 'Gagal mengganti kata sandi', 'error');
     } finally {
       setChangingPw(false);
     }
@@ -92,11 +101,11 @@ export function SettingsPage() {
     setRestoring(true);
     try {
       await api.restoreDatabase(restoreFile);
-      showToast('Database restored. Please sign in again.', 'info');
+      showToast('Database dipulihkan. Silakan masuk kembali.', 'info');
       setRestoreFile(null);
       await logout();
     } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Restore failed', 'error');
+      showToast(err instanceof ApiError ? err.message : 'Pemulihan gagal', 'error');
     } finally {
       setRestoring(false);
     }
@@ -112,291 +121,329 @@ export function SettingsPage() {
   }`;
 
   return (
-    <div className="flex flex-col gap-4 pb-6">
-      <header className="flex items-center gap-3 pt-1">
-        <button
-          type="button"
-          onClick={() => navigate(-1)}
-          aria-label="Go back"
-          className="w-10 h-10 rounded-xl border flex items-center justify-center"
-          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </button>
-        <div>
-          <h1 className="text-xl font-bold tracking-tight">Settings</h1>
-          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            Signed in as {user?.username}
-          </p>
-        </div>
-      </header>
+    <div className="page-enter pb-6">
+      <PageHeader
+        title="Pengaturan"
+        subtitle={`Masuk sebagai ${user?.username || 'pengguna'}`}
+      />
 
-      {/* Appearance & Preferences */}
-      <Card className="flex flex-col gap-4">
-        <h2 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-          Preferences
-        </h2>
-
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <div className="text-sm font-medium">Theme</div>
-            <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              Dark mode is default for OLED clarity
+      <div className="mf-settings-grid">
+        {/* Tampilan & Aksesibilitas */}
+        <section className="mf-panel flex flex-col gap-4">
+          <div className="mf-panel-head !mb-0">
+            <div>
+              <h2>Tampilan & preferensi</h2>
+              <small>Tema, animasi, privasi, dan zona waktu</small>
             </div>
           </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold">Tema aplikasi</div>
+              <div className="text-xs" style={{ color: 'var(--muted)' }}>
+                Mode gelap bawaan untuk kenyamanan OLED
+              </div>
+            </div>
+            <div className="mf-seg shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleSettingChange({ theme: 'dark' }, 'Tema gelap aktif')}
+                className={`!px-3 ${theme === 'dark' ? 'active' : ''}`}
+              >
+                <span className="inline-flex items-center gap-1">
+                  <Moon className="w-3.5 h-3.5 shrink-0" /> Gelap
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSettingChange({ theme: 'light' }, 'Tema terang aktif')}
+                className={`!px-3 ${theme === 'light' ? 'active' : ''}`}
+              >
+                <span className="inline-flex items-center gap-1">
+                  <Sun className="w-3.5 h-3.5 shrink-0" /> Terang
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-2 border-t" style={{ borderColor: 'var(--line)' }}>
+            <div>
+              <div className="text-sm font-semibold">Kurangi animasi</div>
+              <div className="text-xs" style={{ color: 'var(--muted)' }}>
+                Matikan transisi angka dan gerak halus
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant={motion === 'reduce' ? 'primary' : 'secondary'}
+              onClick={() => {
+                toggleMotion();
+                showToast(motion === 'reduce' ? 'Animasi normal aktif' : 'Animasi dikurangi');
+              }}
+            >
+              <ZapOff className="w-3.5 h-3.5" /> {motion === 'reduce' ? 'Aktif' : 'Normal'}
+            </Button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-2 border-t" style={{ borderColor: 'var(--line)' }}>
+            <div>
+              <div className="text-sm font-semibold">Sembunyikan saldo</div>
+              <div className="text-xs" style={{ color: 'var(--muted)' }}>
+                Masking nominal saldo di Beranda & Dompet
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant={hideBalance ? 'primary' : 'secondary'}
+              onClick={() => {
+                toggleHideBalance();
+                showToast(hideBalance ? 'Saldo ditampilkan' : 'Saldo disembunyikan');
+              }}
+            >
+              {hideBalance ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              {hideBalance ? 'Tersembunyi' : 'Terlihat'}
+            </Button>
+          </div>
+
+          <div className="flex flex-col gap-1.5 pt-2 border-t" style={{ borderColor: 'var(--line)' }}>
+            <label htmlFor="set-wallet" className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+              Dompet default
+            </label>
+            <select
+              id="set-wallet"
+              value={user?.defaultWalletId || ''}
+              onChange={(e) =>
+                void handleSettingChange(
+                  { defaultWalletId: e.target.value || null },
+                  'Dompet default diperbarui'
+                )
+              }
+              className="min-h-[46px] px-3.5 rounded-xl border"
+              style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
+            >
+              <option value="">Otomatis (dompet pertama)</option>
+              {wallets.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="set-tz" className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+              Zona waktu
+            </label>
+            <select
+              id="set-tz"
+              value={user?.timezone || 'Asia/Jakarta'}
+              onChange={(e) =>
+                void handleSettingChange({ timezone: e.target.value }, 'Zona waktu diperbarui')
+              }
+              className="min-h-[46px] px-3.5 rounded-xl border"
+              style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
+            >
+              {SUPPORTED_TIMEZONES.map((z) => (
+                <option key={z.id} value={z.id}>
+                  {z.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center justify-between text-sm pt-1">
+            <span style={{ color: 'var(--muted)' }}>Mata uang utama</span>
+            <span className="font-semibold">IDR (Rupiah Indonesia)</span>
+          </div>
+        </section>
+
+        {/* Kelola Struktur & Keamanan */}
+        <div className="flex flex-col gap-4">
+          <section className="mf-panel">
+            <div className="mf-panel-head !mb-1">
+              <h2>Kelola data keuangan</h2>
+            </div>
+            <div>
+              <button
+                type="button"
+                onClick={() => navigate('/wallets')}
+                className="mf-row"
+              >
+                <div className="mf-row-icon">
+                  <WalletIcon className="w-4 h-4" />
+                </div>
+                <div className="mf-row-body">
+                  <div className="mf-row-title">Manajemen dompet</div>
+                  <div className="mf-row-sub">Bank, e-wallet, tunai, dan rekonsiliasi saldo</div>
+                </div>
+                <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--soft)' }} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/categories')}
+                className="mf-row"
+              >
+                <div className="mf-row-icon">
+                  <Tag className="w-4 h-4" />
+                </div>
+                <div className="mf-row-body">
+                  <div className="mf-row-title">Kategori</div>
+                  <div className="mf-row-sub">Ubah ikon, warna, atau arsipkan kategori</div>
+                </div>
+                <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--soft)' }} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/merchant-rules')}
+                className="mf-row"
+              >
+                <div className="mf-row-icon">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div className="mf-row-body">
+                  <div className="mf-row-title">Aturan kategorisasi merchant</div>
+                  <div className="mf-row-sub">Aturan deterministik untuk OCR & input manual</div>
+                </div>
+                <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--soft)' }} />
+              </button>
+            </div>
+          </section>
+
+          <section className="mf-panel flex flex-col gap-2.5">
+            <div className="mf-panel-head !mb-1">
+              <h2>Akun & keamanan</h2>
+            </div>
+            <Button variant="secondary" className="w-full justify-between" onClick={() => setPwOpen(true)}>
+              <span className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4" /> Ganti kata sandi
+              </span>
+              <ChevronRight className="w-4 h-4" />
+            </Button>
+            <Button variant="danger" className="w-full" onClick={() => void logout()}>
+              <LogOut className="w-4 h-4" /> Keluar
+            </Button>
+          </section>
+        </div>
+
+        {/* Ekspor CSV & Laporan Bulanan */}
+        <section className="mf-panel flex flex-col gap-3.5">
+          <div className="mf-panel-head !mb-0">
+            <div>
+              <h2>Ekspor data (CSV)</h2>
+              <small>Aman dari formula injection spreadsheet</small>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="ex-start" className="text-xs" style={{ color: 'var(--muted)' }}>
+                Dari (opsional)
+              </label>
+              <input
+                id="ex-start"
+                type="date"
+                value={exportStart}
+                onChange={(e) => setExportStart(e.target.value)}
+                className="min-h-[42px] px-2.5 rounded-xl border text-sm"
+                style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="ex-end" className="text-xs" style={{ color: 'var(--muted)' }}>
+                Sampai (opsional)
+              </label>
+              <input
+                id="ex-end"
+                type="date"
+                value={exportEnd}
+                onChange={(e) => setExportEnd(e.target.value)}
+                className="min-h-[42px] px-2.5 rounded-xl border text-sm"
+                style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
+              />
+            </div>
+          </div>
+
+          <Button variant="secondary" onClick={() => triggerDownload(txCsvUrl)}>
+            <FileSpreadsheet className="w-4 h-4" /> Export transaksi CSV
+          </Button>
+
+          <div className="flex items-center gap-2 pt-2 border-t" style={{ borderColor: 'var(--line)' }}>
+            <input
+              type="month"
+              aria-label="Periode laporan bulanan"
+              value={reportPeriod}
+              onChange={(e) => setReportPeriod(e.target.value)}
+              className="min-h-[44px] px-3 rounded-xl border text-sm flex-1"
+              style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
+            />
+            <Button
+              variant="secondary"
+              onClick={() =>
+                triggerDownload(`/api/export/monthly-report?period=${encodeURIComponent(reportPeriod)}`)
+              }
+            >
+              <Download className="w-4 h-4" /> Laporan
+            </Button>
+          </div>
+        </section>
+
+        {/* Backup & Restore */}
+        <section className="mf-panel flex flex-col gap-3.5">
+          <div className="mf-panel-head !mb-0">
+            <div className="flex items-center gap-2">
+              <Database className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+              <h2>Backup & pemulihan</h2>
+            </div>
+          </div>
+
           <div
-            className="flex p-1 rounded-xl border"
-            style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
-          >
-            <button
-              type="button"
-              onClick={() => void handleSettingChange({ theme: 'dark' }, 'Dark theme enabled')}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5"
-              style={{
-                backgroundColor: theme === 'dark' ? 'var(--bg-card)' : 'transparent',
-                color: theme === 'dark' ? 'var(--accent-primary)' : 'var(--text-secondary)',
-              }}
-            >
-              <Moon className="w-3.5 h-3.5" /> Dark
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleSettingChange({ theme: 'light' }, 'Light theme enabled')}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5"
-              style={{
-                backgroundColor: theme === 'light' ? 'var(--bg-card)' : 'transparent',
-                color: theme === 'light' ? 'var(--accent-primary)' : 'var(--text-secondary)',
-              }}
-            >
-              <Sun className="w-3.5 h-3.5" /> Light
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="set-wallet" className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-            Default Wallet
-          </label>
-          <select
-            id="set-wallet"
-            value={user?.defaultWalletId || ''}
-            onChange={(e) =>
-              void handleSettingChange(
-                { defaultWalletId: e.target.value || null },
-                'Default wallet updated'
-              )
-            }
-            className="min-h-[46px] px-3.5 rounded-xl border"
-            style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
-          >
-            <option value="">None (pick automatically)</option>
-            {wallets.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="set-tz" className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-            Time Zone
-          </label>
-          <select
-            id="set-tz"
-            value={user?.timezone || 'Asia/Jakarta'}
-            onChange={(e) =>
-              void handleSettingChange({ timezone: e.target.value }, 'Time zone updated')
-            }
-            className="min-h-[46px] px-3.5 rounded-xl border"
-            style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
-          >
-            {SUPPORTED_TIMEZONES.map((z) => (
-              <option key={z.id} value={z.id}>
-                {z.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex items-center justify-between text-sm pt-1">
-          <span style={{ color: 'var(--text-secondary)' }}>Default Currency</span>
-          <span className="font-semibold">IDR (Indonesian Rupiah)</span>
-        </div>
-      </Card>
-
-      {/* Finance Structure Management */}
-      <Card className="py-1.5">
-        <div className="divide-y divide-[var(--border-subtle)]">
-          <button
-            type="button"
-            onClick={() => navigate('/wallets')}
-            className="w-full py-3.5 flex items-center justify-between text-left"
-          >
-            <div className="flex items-center gap-3">
-              <WalletIcon className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-              <span className="text-sm font-medium">Wallet Management</span>
-            </div>
-            <ChevronRight className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('/categories')}
-            className="w-full py-3.5 flex items-center justify-between text-left"
-          >
-            <div className="flex items-center gap-3">
-              <Tag className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-              <span className="text-sm font-medium">Categories</span>
-            </div>
-            <ChevronRight className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('/merchant-rules')}
-            className="w-full py-3.5 flex items-center justify-between text-left"
-          >
-            <div className="flex items-center gap-3">
-              <Sparkles className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-              <span className="text-sm font-medium">Merchant Categorization Rules</span>
-            </div>
-            <ChevronRight className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
-          </button>
-        </div>
-      </Card>
-
-      {/* Data Export */}
-      <Card className="flex flex-col gap-3.5">
-        <h2 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-          Data Export (CSV)
-        </h2>
-
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="flex flex-col gap-1">
-            <label htmlFor="ex-start" className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              From (optional)
-            </label>
-            <input
-              id="ex-start"
-              type="date"
-              value={exportStart}
-              onChange={(e) => setExportStart(e.target.value)}
-              className="min-h-[42px] px-2.5 rounded-xl border text-sm"
-              style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="ex-end" className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              To (optional)
-            </label>
-            <input
-              id="ex-end"
-              type="date"
-              value={exportEnd}
-              onChange={(e) => setExportEnd(e.target.value)}
-              className="min-h-[42px] px-2.5 rounded-xl border text-sm"
-              style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
-            />
-          </div>
-        </div>
-
-        <Button variant="secondary" onClick={() => triggerDownload(txCsvUrl)}>
-          <FileSpreadsheet className="w-4 h-4" /> Export Transactions CSV
-        </Button>
-
-        <div className="flex items-center gap-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-          <input
-            type="month"
-            aria-label="Monthly report period"
-            value={reportPeriod}
-            onChange={(e) => setReportPeriod(e.target.value)}
-            className="min-h-[42px] px-3 rounded-xl border text-sm flex-1"
-            style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
-          />
-          <Button
-            variant="secondary"
-            onClick={() =>
-              triggerDownload(`/api/export/monthly-report?period=${encodeURIComponent(reportPeriod)}`)
-            }
-          >
-            <Download className="w-4 h-4" /> Monthly Report
-          </Button>
-        </div>
-      </Card>
-
-      {/* SQLite Backup & Restore */}
-      <Card className="flex flex-col gap-3.5">
-        <div className="flex items-center gap-2">
-          <Database className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-          <h2 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-            Database Backup & Restore
-          </h2>
-        </div>
-
-        <div
-          className="rounded-xl border p-3 text-xs flex items-start gap-2"
-          style={{
-            backgroundColor: 'var(--color-warning-bg)',
-            borderColor: 'var(--color-warning-border)',
-            color: 'var(--color-warning)',
-          }}
-        >
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>
-            Backup files contain your complete private financial history. Store them securely in encrypted storage.
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <Button variant="secondary" onClick={() => triggerDownload('/api/backup')}>
-            <Download className="w-4 h-4" /> Download Full Backup
-          </Button>
-
-          <Button variant="secondary" onClick={() => restoreInputRef.current?.click()}>
-            <Upload className="w-4 h-4" /> Restore from Backup
-          </Button>
-          <input
-            ref={restoreInputRef}
-            type="file"
-            accept=".json,application/json"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) setRestoreFile(f);
-              e.target.value = '';
+            className="rounded-xl border p-3 text-xs flex items-start gap-2"
+            style={{
+              backgroundColor: 'var(--color-warning-bg)',
+              borderColor: 'var(--color-warning-border)',
+              color: 'var(--warning)',
             }}
-          />
-        </div>
-      </Card>
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              File backup berisi seluruh riwayat transaksi, target tabungan, dan jadwal tagihan pribadi. Simpan di tempat terenkripsi.
+            </span>
+          </div>
 
-      {/* Security & Account */}
-      <Card className="flex flex-col gap-2.5">
-        <h2 className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>
-          Account & Security
-        </h2>
-        <Button variant="secondary" className="w-full justify-between" onClick={() => setPwOpen(true)}>
-          <span className="flex items-center gap-2">
-            <KeyRound className="w-4 h-4" /> Change Password
-          </span>
-          <ChevronRight className="w-4 h-4" />
-        </Button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <Button variant="secondary" onClick={() => triggerDownload('/api/backup')}>
+              <Download className="w-4 h-4" /> Unduh backup
+            </Button>
+            <Button variant="secondary" onClick={() => restoreInputRef.current?.click()}>
+              <Upload className="w-4 h-4" /> Pulihkan backup
+            </Button>
+            <input
+              ref={restoreInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) setRestoreFile(f);
+                e.target.value = '';
+              }}
+            />
+          </div>
+        </section>
+      </div>
 
-        <Button variant="danger" className="w-full" onClick={() => void logout()}>
-          <LogOut className="w-4 h-4" /> Sign Out
-        </Button>
-      </Card>
-
-      <div className="text-center text-xs py-2" style={{ color: 'var(--text-muted)' }}>
-        MYFIN v{version} · Private Personal Finance PWA
+      <div className="text-center text-xs mt-6" style={{ color: 'var(--soft)' }}>
+        MYFIN 2.1 · Insight &amp; Planning (v{version}) · Private Personal Finance PWA
       </div>
 
       {/* Change Password Sheet */}
-      <ModalSheet open={pwOpen} onClose={() => setPwOpen(false)} title="Change Password">
+      <ModalSheet open={pwOpen} onClose={() => setPwOpen(false)} title="Ganti kata sandi">
         <form onSubmit={handleChangePassword} className="flex flex-col gap-3.5">
           <div className="flex flex-col gap-1">
-            <label htmlFor="pw-cur" className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-              Current Password
+            <label htmlFor="pw-cur" className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+              Kata sandi saat ini
             </label>
             <input
               id="pw-cur"
@@ -406,13 +453,13 @@ export function SettingsPage() {
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               className="min-h-[46px] px-3.5 rounded-xl border"
-              style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
+              style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
             />
           </div>
 
           <div className="flex flex-col gap-1">
-            <label htmlFor="pw-new" className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-              New Password (minimum 10 characters)
+            <label htmlFor="pw-new" className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+              Kata sandi baru (minimal 10 karakter)
             </label>
             <input
               id="pw-new"
@@ -423,12 +470,12 @@ export function SettingsPage() {
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               className="min-h-[46px] px-3.5 rounded-xl border"
-              style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
+              style={{ backgroundColor: 'var(--well)', borderColor: 'var(--line)' }}
             />
           </div>
 
           <Button type="submit" size="lg" disabled={changingPw}>
-            {changingPw ? 'Updating...' : 'Update Password'}
+            {changingPw ? 'Memperbarui...' : 'Simpan kata sandi'}
           </Button>
         </form>
       </ModalSheet>
@@ -437,9 +484,9 @@ export function SettingsPage() {
         open={Boolean(restoreFile)}
         onClose={() => setRestoreFile(null)}
         onConfirm={() => void handleConfirmRestore()}
-        title="Restore Database from Backup?"
-        message={`This will replace your current database with "${restoreFile?.name}". A safety backup of your current database is automatically saved first, and all active sessions will be signed out after restoration.`}
-        confirmLabel="Restore Database"
+        title="Pulihkan database dari backup?"
+        message={`Ini akan mengganti seluruh data saat ini dengan "${restoreFile?.name}". Snapshot keamanan dibuat terlebih dahulu dan semua sesi aktif akan keluar setelah pemulihan.`}
+        confirmLabel="Pulihkan database"
         destructive
         loading={restoring}
       />

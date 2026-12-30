@@ -1,4 +1,10 @@
-import { zonedDateTimeToUtcIso } from '@myfin/shared';
+import {
+  getDateKeyInTz,
+  getPeriodInTz,
+  getPreviousPeriod,
+  shiftDateKey,
+  zonedDateTimeToUtcIso,
+} from '@myfin/shared';
 import { loadConfig } from '../config.js';
 import { DatabaseManager } from '../database/connection.js';
 import { runMigrations } from '../database/migrate.js';
@@ -6,6 +12,8 @@ import { WalletService } from '../services/walletService.js';
 import { CategoryService } from '../services/categoryService.js';
 import { TransactionService } from '../services/transactionService.js';
 import { BudgetService } from '../services/budgetService.js';
+import { GoalService } from '../services/goalService.js';
+import { BillService } from '../services/billService.js';
 
 async function main() {
   if (process.env.NODE_ENV === 'production') {
@@ -34,6 +42,8 @@ async function main() {
   const categoryService = new CategoryService(dbManager);
   const txService = new TransactionService(dbManager);
   const budgetService = new BudgetService(dbManager);
+  const goalService = new GoalService(dbManager);
+  const billService = new BillService(dbManager);
 
   const existingWallets = await walletService.listWallets(user.id, true);
   if (existingWallets.length > 0) {
@@ -43,11 +53,19 @@ async function main() {
   }
 
   const tz = user.timezone || 'Asia/Jakarta';
+  const todayKey = getDateKeyInTz(new Date(), tz);
+  const currentPeriod = getPeriodInTz(new Date(), tz);
+  const prevPeriod = getPreviousPeriod(currentPeriod);
+  const clampCurrentDay = (day: number) => {
+    const maxDay = Number(todayKey.slice(8, 10));
+    return `${currentPeriod}-${String(Math.min(day, Math.max(1, maxDay))).padStart(2, '0')}`;
+  };
+
   const mandiri = await walletService.createWallet(user.id, {
     name: 'Mandiri',
     type: 'bank',
     openingBalance: 1_500_000,
-    openingBalanceDate: '2026-12-01',
+    openingBalanceDate: `${prevPeriod}-01`,
     icon: 'landmark',
     color: '#58836A',
   });
@@ -55,7 +73,7 @@ async function main() {
     name: 'GoPay',
     type: 'ewallet',
     openingBalance: 500_000,
-    openingBalanceDate: '2026-12-01',
+    openingBalanceDate: `${prevPeriod}-01`,
     icon: 'smartphone',
     color: '#7CC6A4',
   });
@@ -63,7 +81,7 @@ async function main() {
     name: 'Cash',
     type: 'cash',
     openingBalance: 650_000,
-    openingBalanceDate: '2026-12-01',
+    openingBalanceDate: `${prevPeriod}-01`,
     icon: 'banknote',
     color: '#A5E9B5',
   });
@@ -72,20 +90,28 @@ async function main() {
   const catId = (name: string) => cats.find((c) => c.name === name)?.id ?? null;
 
   const sampleTx = [
-    { type: 'income' as const, amount: 7_500_000, walletId: mandiri.id, cat: 'Salary', merchant: 'Monthly Salary', date: '2026-12-01', time: '09:00' },
-    { type: 'income' as const, amount: 600_000, walletId: mandiri.id, cat: 'Freelance', merchant: 'UI Consultation', date: '2026-12-12', time: '16:30' },
-    { type: 'transfer' as const, amount: 500_000, walletId: mandiri.id, destId: gopay.id, merchant: 'Top up GoPay', date: '2026-12-02', time: '10:00' },
-    { type: 'transfer' as const, amount: 500_000, walletId: mandiri.id, destId: cash.id, merchant: 'ATM Cash Withdrawal', date: '2026-12-05', time: '14:15' },
-    { type: 'expense' as const, amount: 1_200_000, walletId: mandiri.id, cat: 'Bills', merchant: 'PLN & Internet Home', date: '2026-12-05', time: '11:00' },
-    { type: 'expense' as const, amount: 420_000, walletId: mandiri.id, cat: 'Groceries', merchant: 'Superindo Weekly', date: '2026-12-14', time: '18:20' },
-    { type: 'expense' as const, amount: 650_000, walletId: mandiri.id, cat: 'Shopping', merchant: 'Uniqlo Essentials', date: '2026-12-23', time: '15:10' },
-    { type: 'expense' as const, amount: 185_000, walletId: gopay.id, cat: 'Food & Drinks', merchant: 'Sate Khas Senayan', date: '2026-12-24', time: '19:30' },
-    { type: 'expense' as const, amount: 120_000, walletId: cash.id, cat: 'Transport', merchant: 'SPBU Pertamina', date: '2026-12-25', time: '08:40' },
-    { type: 'expense' as const, amount: 245_000, walletId: mandiri.id, cat: 'Food & Drinks', merchant: 'Ramen Ya & Dessert', date: '2026-12-26', time: '13:00' },
-    { type: 'expense' as const, amount: 312_000, walletId: mandiri.id, cat: 'Transport', merchant: 'GrabCar & Airport Toll', date: '2026-12-27', time: '17:45' },
-    { type: 'expense' as const, amount: 72_000, walletId: gopay.id, cat: 'Food & Drinks', merchant: 'Kopi Kenangan', date: '2026-12-28', time: '10:15' },
-    { type: 'expense' as const, amount: 28_000, walletId: gopay.id, cat: 'Food & Drinks', merchant: 'Coffee Shop', date: '2026-12-29', time: '08:30' },
-    { type: 'expense' as const, amount: 18_000, walletId: gopay.id, cat: 'Transport', merchant: 'GrabBike', date: '2026-12-29', time: '09:10' },
+    // Previous month transactions (for MoM comparison & historical navigation)
+    { type: 'income' as const, amount: 7_300_000, walletId: mandiri.id, cat: 'Salary', merchant: 'Monthly Salary', date: `${prevPeriod}-01`, time: '09:00' },
+    { type: 'expense' as const, amount: 760_000, walletId: mandiri.id, cat: 'Groceries', merchant: 'Belanja Bulanan', date: `${prevPeriod}-03`, time: '14:00' },
+    { type: 'expense' as const, amount: 410_000, walletId: gopay.id, cat: 'Transport', merchant: 'Transportasi', date: `${prevPeriod}-06`, time: '08:30' },
+    { type: 'expense' as const, amount: 840_000, walletId: mandiri.id, cat: 'Food & Drinks', merchant: 'Makan & Kopi', date: `${prevPeriod}-08`, time: '12:30' },
+    { type: 'expense' as const, amount: 350_000, walletId: mandiri.id, cat: 'Bills', merchant: 'Tagihan Internet', date: `${prevPeriod}-11`, time: '10:00' },
+    { type: 'expense' as const, amount: 540_000, walletId: mandiri.id, cat: 'Shopping', merchant: 'Belanja Online', date: `${prevPeriod}-13`, time: '19:15' },
+    { type: 'expense' as const, amount: 320_000, walletId: cash.id, cat: 'Food & Drinks', merchant: 'Makan di Luar', date: `${prevPeriod}-18`, time: '20:00' },
+    // Current month transactions
+    { type: 'income' as const, amount: 7_500_000, walletId: mandiri.id, cat: 'Salary', merchant: 'Monthly Salary', date: clampCurrentDay(1), time: '09:00' },
+    { type: 'income' as const, amount: 600_000, walletId: mandiri.id, cat: 'Freelance', merchant: 'UI Consultation', date: clampCurrentDay(10), time: '16:30' },
+    { type: 'transfer' as const, amount: 500_000, walletId: mandiri.id, destId: gopay.id, merchant: 'Top up GoPay', date: clampCurrentDay(2), time: '10:00' },
+    { type: 'transfer' as const, amount: 500_000, walletId: mandiri.id, destId: cash.id, merchant: 'ATM Cash Withdrawal', date: clampCurrentDay(5), time: '14:15' },
+    { type: 'expense' as const, amount: 1_200_000, walletId: mandiri.id, cat: 'Bills', merchant: 'PLN & Internet Home', date: clampCurrentDay(5), time: '11:00' },
+    { type: 'expense' as const, amount: 420_000, walletId: mandiri.id, cat: 'Groceries', merchant: 'Superindo Weekly', date: shiftDateKey(todayKey, -6), time: '18:20' },
+    { type: 'expense' as const, amount: 650_000, walletId: mandiri.id, cat: 'Shopping', merchant: 'Uniqlo Essentials', date: shiftDateKey(todayKey, -5), time: '15:10' },
+    { type: 'expense' as const, amount: 185_000, walletId: gopay.id, cat: 'Food & Drinks', merchant: 'Sate Khas Senayan', date: shiftDateKey(todayKey, -4), time: '19:30' },
+    { type: 'expense' as const, amount: 120_000, walletId: cash.id, cat: 'Transport', merchant: 'SPBU Pertamina', date: shiftDateKey(todayKey, -3), time: '08:40' },
+    { type: 'expense' as const, amount: 245_000, walletId: mandiri.id, cat: 'Food & Drinks', merchant: 'Ramen Ya & Dessert', date: shiftDateKey(todayKey, -2), time: '13:00' },
+    { type: 'expense' as const, amount: 72_000, walletId: gopay.id, cat: 'Food & Drinks', merchant: 'Kopi Kenangan', date: shiftDateKey(todayKey, -1), time: '10:15' },
+    { type: 'expense' as const, amount: 28_000, walletId: gopay.id, cat: 'Food & Drinks', merchant: 'Coffee Shop', date: todayKey, time: '08:30' },
+    { type: 'expense' as const, amount: 18_000, walletId: gopay.id, cat: 'Transport', merchant: 'GrabBike', date: todayKey, time: '09:10' },
   ];
 
   for (const t of sampleTx) {
@@ -101,15 +127,89 @@ async function main() {
     });
   }
 
-  await budgetService.upsertBudget(user.id, { period: '2026-12', categoryId: null, amount: 5_000_000 }, tz);
+  // Budgets (current & previous month)
+  await budgetService.upsertBudget(user.id, { period: prevPeriod, categoryId: null, amount: 4_200_000 }, tz);
+  await budgetService.upsertBudget(user.id, { period: currentPeriod, categoryId: null, amount: 5_000_000 }, tz);
   const foodId = catId('Food & Drinks');
   const transportId = catId('Transport');
   const shoppingId = catId('Shopping');
   const billsId = catId('Bills');
-  if (foodId) await budgetService.upsertBudget(user.id, { period: '2026-12', categoryId: foodId, amount: 1_500_000 }, tz);
-  if (transportId) await budgetService.upsertBudget(user.id, { period: '2026-12', categoryId: transportId, amount: 500_000 }, tz);
-  if (shoppingId) await budgetService.upsertBudget(user.id, { period: '2026-12', categoryId: shoppingId, amount: 1_000_000 }, tz);
-  if (billsId) await budgetService.upsertBudget(user.id, { period: '2026-12', categoryId: billsId, amount: 1_200_000 }, tz);
+  const subsId = catId('Subscription');
+  if (foodId) await budgetService.upsertBudget(user.id, { period: currentPeriod, categoryId: foodId, amount: 1_500_000 }, tz);
+  if (transportId) await budgetService.upsertBudget(user.id, { period: currentPeriod, categoryId: transportId, amount: 500_000 }, tz);
+  if (shoppingId) await budgetService.upsertBudget(user.id, { period: currentPeriod, categoryId: shoppingId, amount: 1_000_000 }, tz);
+  if (billsId) await budgetService.upsertBudget(user.id, { period: currentPeriod, categoryId: billsId, amount: 1_200_000 }, tz);
+
+  // Saving Goals
+  await goalService.createGoal(user.id, {
+    name: 'Dana darurat',
+    targetAmount: 10_000_000,
+    savedAmount: 3_500_000,
+    targetDate: shiftDateKey(todayKey, 180),
+    icon: 'shield',
+    color: '#b9edc8',
+  });
+  await goalService.createGoal(user.id, {
+    name: 'Laptop baru',
+    targetAmount: 12_000_000,
+    savedAmount: 4_200_000,
+    targetDate: shiftDateKey(todayKey, 240),
+    icon: 'laptop',
+    color: '#89c49d',
+  });
+  await goalService.createGoal(user.id, {
+    name: 'Liburan',
+    targetAmount: 3_000_000,
+    savedAmount: 1_800_000,
+    targetDate: shiftDateKey(todayKey, 100),
+    icon: 'plane',
+    color: '#7dc7b8',
+  });
+
+  // Scheduled Bills
+  if (billsId) {
+    await billService.createBill(
+      user.id,
+      {
+        name: 'Internet rumah',
+        amount: 350_000,
+        dueDate: shiftDateKey(todayKey, 2),
+        frequency: 'monthly',
+        walletId: mandiri.id,
+        categoryId: billsId,
+        icon: 'wifi',
+      },
+      tz
+    );
+  }
+  if (subsId) {
+    await billService.createBill(
+      user.id,
+      {
+        name: 'Spotify',
+        amount: 54_900,
+        dueDate: shiftDateKey(todayKey, 4),
+        frequency: 'monthly',
+        walletId: mandiri.id,
+        categoryId: subsId,
+        icon: 'music',
+      },
+      tz
+    );
+    await billService.createBill(
+      user.id,
+      {
+        name: 'Cloud hosting',
+        amount: 150_000,
+        dueDate: shiftDateKey(todayKey, 6),
+        frequency: 'monthly',
+        walletId: mandiri.id,
+        categoryId: subsId,
+        icon: 'cloud',
+      },
+      tz
+    );
+  }
 
   console.log(`Seeded development demo data for "${user.username}".`);
   dbManager.close();

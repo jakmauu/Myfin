@@ -1,6 +1,25 @@
 import React, { useEffect, useId, useRef } from 'react';
-import { X } from 'lucide-react';
-import { formatNumberGrouped } from '@myfin/shared';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import {
+  BarChart3,
+  Bell,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  GitBranch,
+  Moon,
+  PieChart,
+  Plus,
+  Settings,
+  Sparkles,
+  Sun,
+  Target,
+  TrendingUp,
+  X,
+} from 'lucide-react';
+import { formatNumberGrouped, formatPeriodLabel } from '@myfin/shared';
+import { useAuth } from '../contexts/AuthContext';
+import { MyfinLogoMark } from './Icon';
 
 export function Card({
   children,
@@ -14,16 +33,15 @@ export function Card({
   style?: React.CSSProperties;
 }) {
   return (
-    <div
-      className={`rounded-2xl border p-4 ${className}`}
+    <section
+      className={`mf-panel ${className}`}
       style={{
-        backgroundColor: elevated ? 'var(--bg-card)' : 'var(--bg-surface)',
-        borderColor: 'var(--border-subtle)',
+        backgroundColor: elevated ? 'var(--surface2)' : 'var(--surface)',
         ...style,
       }}
     >
       {children}
-    </div>
+    </section>
   );
 }
 
@@ -38,43 +56,25 @@ export function Button({
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
   size?: 'sm' | 'md' | 'lg';
 }) {
-  const sizeClass =
-    size === 'sm'
-      ? 'min-h-[38px] px-3.5 text-sm rounded-xl'
-      : size === 'lg'
-        ? 'min-h-[50px] px-5 text-base rounded-2xl'
-        : 'min-h-[44px] px-4 text-sm rounded-xl';
-
-  const variantStyle: React.CSSProperties =
+  const variantCls =
     variant === 'primary'
-      ? {
-          backgroundColor: 'var(--accent-primary)',
-          color: 'var(--accent-primary-text)',
-          border: '1px solid transparent',
-        }
-      : variant === 'secondary'
-        ? {
-            backgroundColor: 'var(--bg-card)',
-            color: 'var(--text-main)',
-            border: '1px solid var(--border-subtle)',
-          }
-        : variant === 'danger'
-          ? {
-              backgroundColor: 'var(--color-danger-bg)',
-              color: 'var(--color-expense)',
-              border: '1px solid var(--color-danger-border)',
-            }
-          : {
-              backgroundColor: 'transparent',
-              color: 'var(--text-secondary)',
-              border: '1px solid transparent',
-            };
+      ? 'primary'
+      : variant === 'danger'
+        ? 'danger'
+        : variant === 'ghost'
+          ? '!bg-transparent !border-transparent'
+          : '';
+  const sizeCls =
+    size === 'sm'
+      ? '!min-h-[38px] !px-3.5 text-xs'
+      : size === 'lg'
+        ? '!min-h-[50px] !px-5 text-sm'
+        : '';
 
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center gap-2 font-semibold transition-opacity active:opacity-80 disabled:opacity-45 disabled:cursor-not-allowed ${sizeClass} ${className}`}
-      style={variantStyle}
+      className={`mf-btn ${variantCls} ${sizeCls} ${className}`}
       {...rest}
     >
       {children}
@@ -82,9 +82,209 @@ export function Button({
   );
 }
 
+export function Meter({
+  value,
+  limit,
+  color,
+  label = 'Progress',
+}: {
+  value: number;
+  limit: number;
+  color?: string;
+  label?: string;
+}) {
+  const pct = limit > 0 ? Math.min(100, Math.round((value / limit) * 100)) : 0;
+  const statusCls =
+    !color && limit > 0 ? (value >= limit ? 'over' : value / limit >= 0.8 ? 'near' : '') : '';
+
+  return (
+    <div
+      className="mf-meter"
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={pct}
+    >
+      <div
+        className={statusCls}
+        style={{
+          width: `${pct}%`,
+          ...(color ? { backgroundColor: color } : {}),
+        }}
+      />
+    </div>
+  );
+}
+
+export function PageHeader({
+  title,
+  subtitle,
+  rightSlot,
+}: {
+  title: string;
+  subtitle?: string;
+  rightSlot?: React.ReactNode;
+}) {
+  const { theme, toggleTheme } = useAuth();
+  const navigate = useNavigate();
+
+  return (
+    <header className="mf-top">
+      <div className="mf-top-left">
+        <div className="mf-mobile-logo">
+          <MyfinLogoMark className="w-4 h-4" /> MYFIN
+        </div>
+        {subtitle && <div className="mf-eyebrow">{subtitle}</div>}
+        <h1>{title}</h1>
+      </div>
+
+      <div className="mf-top-actions">
+        {rightSlot}
+        <button
+          type="button"
+          onClick={() => void toggleTheme()}
+          aria-label="Ubah tema"
+          title="Ubah tema"
+          className="mf-icon-btn mf-desktop-only"
+        >
+          {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate('/settings')}
+          aria-label="Pengaturan"
+          title="Pengaturan"
+          className="mf-icon-btn"
+        >
+          <Settings className="w-5 h-5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate('/transactions/new')}
+          className="mf-btn primary mf-desktop-only"
+        >
+          <Plus className="w-4 h-4" /> Catat transaksi
+        </button>
+      </div>
+    </header>
+  );
+}
+
+export function InsightSubTabs() {
+  const tabs = [
+    { to: '/analytics', label: 'Ringkasan', icon: BarChart3, end: true },
+    { to: '/analytics/calendar', label: 'Kalender', icon: Calendar, end: false },
+    { to: '/analytics/pace', label: 'Pace', icon: TrendingUp, end: false },
+    { to: '/analytics/flow', label: 'Arus kas', icon: GitBranch, end: false },
+    { to: '/analytics/recap', label: 'Recap', icon: Sparkles, end: false },
+  ];
+
+  return (
+    <nav className="mf-subtabs" aria-label="Halaman analitik">
+      {tabs.map(({ to, label, icon: Icon, end }) => (
+        <NavLink
+          key={to}
+          to={to}
+          end={end}
+          className={({ isActive }) => (isActive ? 'active' : '')}
+        >
+          <Icon className="w-4 h-4" />
+          <span>{label}</span>
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+export function PlanningSubTabs() {
+  const tabs = [
+    { to: '/budgets', label: 'Budget', icon: PieChart, end: true },
+    { to: '/budgets/goals', label: 'Goals', icon: Target, end: false },
+    { to: '/budgets/bills', label: 'Tagihan', icon: Bell, end: false },
+  ];
+
+  return (
+    <nav className="mf-subtabs" aria-label="Halaman perencanaan">
+      {tabs.map(({ to, label, icon: Icon, end }) => (
+        <NavLink
+          key={to}
+          to={to}
+          end={end}
+          className={({ isActive }) => (isActive ? 'active' : '')}
+        >
+          <Icon className="w-4 h-4" />
+          <span>{label}</span>
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+export function MonthControls({
+  period,
+  maxPeriod,
+  onPrev,
+  onNext,
+}: {
+  period: string;
+  maxPeriod?: string;
+  onPrev: () => void;
+  onNext: () => void;
+}) {
+  const disableNext = Boolean(maxPeriod && period >= maxPeriod);
+  return (
+    <div className="flex items-center justify-between gap-2.5 mb-4">
+      <button
+        type="button"
+        onClick={onPrev}
+        aria-label="Bulan sebelumnya"
+        className="mf-icon-btn"
+      >
+        <ChevronLeft className="w-5 h-5" />
+      </button>
+      <h2 className="text-[17px] font-bold tracking-tight text-center">
+        {formatPeriodLabel(period)}
+      </h2>
+      <button
+        type="button"
+        onClick={onNext}
+        disabled={disableNext}
+        aria-label="Bulan berikutnya"
+        className="mf-icon-btn"
+      >
+        <ChevronRight className="w-5 h-5" />
+      </button>
+    </div>
+  );
+}
+
+export function QuickLink({
+  to,
+  title,
+  desc,
+  icon,
+}: {
+  to: string;
+  title: string;
+  desc: string;
+  icon: React.ReactNode;
+}) {
+  return (
+    <Link to={to} className="mf-quick-link">
+      <div className="min-w-0">
+        <div className="quick-name truncate">{title}</div>
+        <small>{desc}</small>
+      </div>
+      <div className="mf-row-icon">{icon}</div>
+    </Link>
+  );
+}
+
 /**
  * Native <dialog>-backed bottom sheet / modal with accessible focus handling,
- * scroll containment, Esc support, and Safari click-outside light-dismiss fallback.
+ * scroll containment, Esc support, Safari click-outside light-dismiss fallback,
+ * AND swipe-down-from-handle gesture on mobile (<= 480px) matching MYFIN 2.1.
  */
 export function ModalSheet({
   open,
@@ -103,6 +303,7 @@ export function ModalSheet({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const dragRef = useRef<{ startY: number; pointerId: number } | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -110,6 +311,7 @@ export function ModalSheet({
 
     if (open && !dialog.open) {
       dialog.showModal();
+      dialog.scrollTop = 0;
     } else if (!open && dialog.open) {
       dialog.close();
     }
@@ -120,6 +322,7 @@ export function ModalSheet({
     if (!dialog) return;
 
     const handleClose = () => {
+      dialog.style.removeProperty('transform');
       dialog.returnValue = '';
       if (open) onClose();
     };
@@ -150,6 +353,32 @@ export function ModalSheet({
     };
   }, [open, onClose]);
 
+  function onHandlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (!sheet || window.innerWidth > 480) return;
+    dragRef.current = { startY: e.clientY, pointerId: e.pointerId };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+
+  function onHandlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (!dragRef.current || dragRef.current.pointerId !== e.pointerId) return;
+    const dy = Math.max(0, e.clientY - dragRef.current.startY);
+    if (dialogRef.current) {
+      dialogRef.current.style.transform = `translateY(${Math.min(220, dy)}px)`;
+    }
+  }
+
+  function onHandlePointerEnd(e: React.PointerEvent<HTMLDivElement>) {
+    if (!dragRef.current || dragRef.current.pointerId !== e.pointerId) return;
+    const dy = e.clientY - dragRef.current.startY;
+    dragRef.current = null;
+    if (dialogRef.current) {
+      dialogRef.current.style.removeProperty('transform');
+      if (e.type === 'pointerup' && dy > 90) {
+        dialogRef.current.close();
+      }
+    }
+  }
+
   return (
     <dialog
       ref={dialogRef}
@@ -157,17 +386,23 @@ export function ModalSheet({
       className={`myfin-dialog ${sheet ? 'myfin-sheet' : ''}`}
       {...({ closedby: 'any' } as Record<string, string>)}
     >
-      <div className="p-5">
+      <div className="p-5 flex flex-col gap-3.5" style={{ overscrollBehavior: 'contain' }}>
         {sheet && (
-          <div className="w-10 h-1 rounded-full mx-auto mb-4 opacity-40" style={{ backgroundColor: 'var(--text-secondary)' }} />
+          <div
+            className="mf-handle"
+            onPointerDown={onHandlePointerDown}
+            onPointerMove={onHandlePointerMove}
+            onPointerUp={onHandlePointerEnd}
+            onPointerCancel={onHandlePointerEnd}
+          />
         )}
-        <div className="flex items-start justify-between gap-3 mb-4">
+        <div className="flex items-start justify-between gap-3">
           <div>
-            <h1 id={titleId} className="text-lg font-semibold leading-tight">
+            <h1 id={titleId} className="text-xl font-bold leading-tight tracking-tight">
               {title}
             </h1>
             {subtitle && (
-              <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+              <p className="text-xs mt-1" style={{ color: 'var(--muted)' }}>
                 {subtitle}
               </p>
             )}
@@ -175,13 +410,8 @@ export function ModalSheet({
           <button
             type="button"
             onClick={() => dialogRef.current?.close()}
-            aria-label="Close dialog"
-            className="min-w-[38px] min-h-[38px] rounded-xl flex items-center justify-center border"
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)',
-            }}
+            aria-label="Tutup dialog"
+            className="mf-icon-btn !w-10 !min-h-[40px]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -198,7 +428,7 @@ export function ConfirmDialog({
   onConfirm,
   title,
   message,
-  confirmLabel = 'Confirm',
+  confirmLabel = 'Konfirmasi',
   destructive = false,
   loading = false,
 }: {
@@ -213,19 +443,19 @@ export function ConfirmDialog({
 }) {
   return (
     <ModalSheet open={open} onClose={onClose} title={title} sheet={false}>
-      <p className="text-sm leading-relaxed mb-5" style={{ color: 'var(--text-secondary)' }}>
+      <p className="text-sm leading-relaxed mb-2" style={{ color: 'var(--muted)' }}>
         {message}
       </p>
-      <div className="flex items-center justify-end gap-2.5">
+      <div className="grid grid-cols-2 gap-2.5">
         <Button variant="secondary" onClick={onClose} autoFocus disabled={loading}>
-          Cancel
+          Batal
         </Button>
         <Button
           variant={destructive ? 'danger' : 'primary'}
           onClick={onConfirm}
           disabled={loading}
         >
-          {loading ? 'Processing...' : confirmLabel}
+          {loading ? 'Memproses...' : confirmLabel}
         </Button>
       </div>
     </ModalSheet>
@@ -244,22 +474,11 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div
-      className="rounded-2xl border p-6 text-center flex flex-col items-center gap-3"
-      style={{
-        backgroundColor: 'var(--bg-surface)',
-        borderColor: 'var(--border-subtle)',
-      }}
-    >
-      <div
-        className="w-12 h-12 rounded-2xl flex items-center justify-center"
-        style={{ backgroundColor: 'var(--bg-card)', color: 'var(--accent-primary)' }}
-      >
-        {icon}
-      </div>
+    <div className="py-7 px-3 text-center flex flex-col items-center gap-2.5">
+      <div className="mf-row-icon !w-11 !h-11">{icon}</div>
       <div>
-        <h3 className="text-base font-semibold">{title}</h3>
-        <p className="text-sm mt-1 max-w-xs mx-auto" style={{ color: 'var(--text-secondary)' }}>
+        <h3 className="text-sm font-semibold">{title}</h3>
+        <p className="text-xs mt-1 max-w-xs mx-auto" style={{ color: 'var(--muted)' }}>
           {description}
         </p>
       </div>
@@ -271,39 +490,21 @@ export function EmptyState({
 export function SegmentedProgressBar({
   percent,
   status = 'normal',
-  segments = 10,
 }: {
   percent: number;
   status?: 'normal' | 'approaching' | 'reached' | 'over';
-  segments?: number;
 }) {
   const clamped = Math.max(0, Math.min(100, percent));
-  const filledCount = Math.round((clamped / 100) * segments);
-  const activeColor =
-    status === 'over' || status === 'reached'
-      ? 'var(--color-expense)'
-      : status === 'approaching'
-        ? 'var(--color-warning)'
-        : 'var(--color-income)';
-
+  const barCls = status === 'over' || status === 'reached' ? 'over' : status === 'approaching' ? 'near' : '';
   return (
     <div
-      className="grid gap-1"
-      style={{ gridTemplateColumns: `repeat(${segments}, minmax(0, 1fr))` }}
+      className="mf-meter"
       role="progressbar"
       aria-valuenow={Math.round(percent)}
       aria-valuemin={0}
       aria-valuemax={100}
     >
-      {Array.from({ length: segments }).map((_, idx) => (
-        <div
-          key={idx}
-          className="h-2.5 rounded-sm transition-colors"
-          style={{
-            backgroundColor: idx < filledCount ? activeColor : 'var(--bg-input)',
-          }}
-        />
-      ))}
+      <div className={barCls} style={{ width: `${clamped}%` }} />
     </div>
   );
 }
@@ -327,15 +528,17 @@ export function AmountInput({
 
   return (
     <div
-      className={`flex items-center gap-2 rounded-2xl border px-4 transition-colors focus-within:border-[var(--accent-primary)] ${large ? 'py-3.5' : 'py-2.5'}`}
+      className={`flex items-center gap-2.5 rounded-[18px] border px-4 transition-colors focus-within:border-[var(--accent)] ${
+        large ? 'py-3' : 'py-2.5'
+      }`}
       style={{
-        backgroundColor: 'var(--bg-input)',
-        borderColor: 'var(--border-subtle)',
+        backgroundColor: 'var(--well)',
+        borderColor: 'var(--line)',
       }}
     >
       <span
-        className={`font-semibold select-none ${large ? 'text-2xl' : 'text-base'}`}
-        style={{ color: 'var(--text-secondary)' }}
+        className={`font-semibold select-none ${large ? 'text-xl' : 'text-base'}`}
+        style={{ color: 'var(--muted)' }}
       >
         Rp
       </span>
@@ -353,9 +556,9 @@ export function AmountInput({
         }}
         placeholder={placeholder}
         className={`w-full bg-transparent border-0 outline-none focus-visible:outline-none tabular-nums font-bold ${
-          large ? 'text-3xl tracking-tight' : 'text-lg'
+          large ? 'text-3xl tracking-tight min-h-[44px]' : 'text-xl min-h-[36px]'
         }`}
-        style={{ color: 'var(--text-main)' }}
+        style={{ color: 'var(--text)' }}
       />
     </div>
   );

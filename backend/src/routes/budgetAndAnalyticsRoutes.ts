@@ -161,5 +161,61 @@ export function createAnalyticsRouter(analyticsService: AnalyticsService): Route
     }
   });
 
+  router.get('/calendar', async (req, res, next) => {
+    try {
+      const period = typeof req.query.period === 'string' ? req.query.period : undefined;
+      const data = await analyticsService.getSpendingCalendar(
+        req.session!.user.id,
+        req.session!.user.timezone,
+        period
+      );
+      res.json(data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/pace', async (req, res, next) => {
+    try {
+      const period = typeof req.query.period === 'string' ? req.query.period : undefined;
+      const data = await analyticsService.getSpendingPace(
+        req.session!.user.id,
+        req.session!.user.timezone,
+        period
+      );
+      res.json(data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/flow', async (req, res, next) => {
+    try {
+      const period = typeof req.query.period === 'string' ? req.query.period : undefined;
+      const data = await analyticsService.getMoneyFlow(
+        req.session!.user.id,
+        req.session!.user.timezone,
+        period
+      );
+      res.json(data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/recap', async (req, res, next) => {
+    try {
+      const period = typeof req.query.period === 'string' ? req.query.period : undefined;
+      const data = await analyticsService.getMonthlyRecap(
+        req.session!.user.id,
+        req.session!.user.timezone,
+        period
+      );
+      res.json(data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
   return router;
 }

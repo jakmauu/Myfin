@@ -4,8 +4,9 @@ import {
   migration001,
   type Migration,
 } from './migrations/001_initial_schema.js';
+import { migration002 } from './migrations/002_myfin_2_1_planning.js';
 
-export const MIGRATIONS: Migration[] = [migration001];
+export const MIGRATIONS: Migration[] = [migration001, migration002];
 
 export const CURRENT_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 

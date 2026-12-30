@@ -15,12 +15,15 @@ import { TransactionService } from './services/transactionService.js';
 import { BudgetService } from './services/budgetService.js';
 import { AnalyticsService } from './services/analyticsService.js';
 import { DataService } from './services/dataService.js';
+import { GoalService } from './services/goalService.js';
+import { BillService } from './services/billService.js';
 import { createAuthRouter } from './routes/authRoutes.js';
 import { createWalletRouter } from './routes/walletRoutes.js';
 import { createTransactionRouter } from './routes/transactionRoutes.js';
 import { createCategoryRouter, createMerchantRuleRouter } from './routes/categoryRoutes.js';
 import { createAnalyticsRouter, createBudgetRouter } from './routes/budgetAndAnalyticsRoutes.js';
 import { createDataRouter } from './routes/dataRoutes.js';
+import { createBillRouter, createGoalRouter } from './routes/planningRoutes.js';
 
 export interface AppInstance {
   app: express.Express;
@@ -50,6 +53,8 @@ export async function createApp(
   const budgetService = new BudgetService(dbManager);
   const analyticsService = new AnalyticsService(dbManager);
   const dataService = new DataService(dbManager);
+  const goalService = new GoalService(dbManager);
+  const billService = new BillService(dbManager);
 
   const app = express();
 
@@ -119,6 +124,8 @@ export async function createApp(
   );
   app.use('/api/budgets', requireAuth, requireCsrf, createBudgetRouter(budgetService));
   app.use('/api/analytics', requireAuth, requireCsrf, createAnalyticsRouter(analyticsService));
+  app.use('/api/goals', requireAuth, requireCsrf, createGoalRouter(goalService));
+  app.use('/api/bills', requireAuth, requireCsrf, createBillRouter(billService));
   app.use('/api', requireAuth, requireCsrf, createDataRouter(dataService, config));
 
   app.use('/api', (_req, res) => {

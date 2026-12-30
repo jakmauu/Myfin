@@ -35,7 +35,7 @@ import { AmountInput, Button, Card } from '../components/ui';
 type ScanPhase = 'select' | 'processing' | 'review';
 
 export function ScanReceiptPage() {
-  const { user } = useAuth();
+  const { user, notifyDataChanged } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const tz = user?.timezone || 'Asia/Jakarta';
@@ -250,7 +250,8 @@ export function ScanReceiptPage() {
         setPreviewUrl(null);
       }
 
-      showToast('Transaction confirmed & saved');
+      showToast('Transaksi dikonfirmasi & disimpan.');
+      notifyDataChanged();
       navigate('/', { replace: true });
     } catch (err) {
       setOcrError(err instanceof ApiError ? err.message : 'Failed to save transaction.');
@@ -380,27 +381,29 @@ export function ScanReceiptPage() {
       {phase === 'processing' && (
         <Card elevated className="p-6 flex flex-col items-center text-center gap-4">
           {previewUrl && (
-            <img
-              src={previewUrl}
-              alt="Selected receipt preview"
-              className="max-h-44 rounded-xl object-contain border opacity-80"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            />
+            <div
+              className="relative overflow-hidden rounded-2xl border p-2"
+              style={{ borderColor: 'var(--edge)', backgroundColor: 'var(--well)' }}
+            >
+              <img
+                src={previewUrl}
+                alt="Selected receipt preview"
+                className="max-h-52 rounded-xl object-contain opacity-85"
+              />
+              <div className="mf-laser" aria-hidden="true" />
+            </div>
           )}
           <div className="w-full max-w-xs">
             <div className="flex items-center justify-between text-xs mb-1.5">
-              <span style={{ color: 'var(--text-secondary)' }}>{statusLabel}</span>
-              <span className="font-semibold tabular-nums">{progress}%</span>
+              <span style={{ color: 'var(--muted)' }}>{statusLabel}</span>
+              <span className="font-semibold mono">{progress}%</span>
             </div>
-            <div className="w-full h-2.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--bg-input)' }}>
-              <div
-                className="h-full rounded-full transition-all duration-300"
-                style={{ width: `${progress}%`, backgroundColor: 'var(--accent-primary)' }}
-              />
+            <div className="mf-meter">
+              <div style={{ width: `${progress}%` }} />
             </div>
           </div>
           <Button variant="secondary" size="sm" onClick={() => void handleCancelOcr()}>
-            <X className="w-4 h-4" /> Cancel Scan
+            <X className="w-4 h-4" /> Batalkan Scan
           </Button>
         </Card>
       )}

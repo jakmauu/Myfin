@@ -43,7 +43,7 @@ export function TransactionFormPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const prefill = (location.state as PrefillState | null) || null;
-  const { user } = useAuth();
+  const { user, notifyDataChanged } = useAuth();
   const { showToast } = useToast();
   const tz = user?.timezone || 'Asia/Jakarta';
 
@@ -239,6 +239,7 @@ export function TransactionFormPage() {
             : 'Transaction saved'
         );
       }
+      notifyDataChanged();
       navigate(-1);
     } catch (err) {
       // Preserve form state on recoverable errors
@@ -254,6 +255,7 @@ export function TransactionFormPage() {
     try {
       await api.deleteTransaction(id);
       showToast('Transaction deleted');
+      notifyDataChanged();
       navigate('/transactions', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete transaction.');
@@ -327,11 +329,7 @@ export function TransactionFormPage() {
           <div
             role="radiogroup"
             aria-label="Transaction type"
-            className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl border"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-            }}
+            className="mf-seg"
           >
             {(['expense', 'income', 'transfer'] as TransactionType[]).map((type) => {
               const selected = txType === type;
@@ -348,17 +346,19 @@ export function TransactionFormPage() {
                       setCategoryTouched(false);
                     }
                   }}
-                  className="min-h-[42px] rounded-xl text-sm font-semibold capitalize transition-colors"
-                  style={{
-                    backgroundColor: selected ? 'var(--bg-card)' : 'transparent',
-                    color: selected
-                      ? type === 'income'
-                        ? 'var(--color-income)'
-                        : type === 'expense'
-                          ? 'var(--color-expense)'
-                          : 'var(--accent-primary)'
-                      : 'var(--text-secondary)',
-                  }}
+                  className={`capitalize ${selected ? 'active' : ''}`}
+                  style={
+                    selected
+                      ? {
+                          color:
+                            type === 'income'
+                              ? 'var(--income)'
+                              : type === 'expense'
+                                ? 'var(--expense)'
+                                : 'var(--accent)',
+                        }
+                      : undefined
+                  }
                 >
                   {type}
                 </button>

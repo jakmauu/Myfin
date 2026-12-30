@@ -416,4 +416,267 @@ describe('MYFIN Backend API & Finance Engine (libSQL / Turso Ready)', () => {
     const restoredWallet = (await freshAgent.get(`/api/wallets/${wallet.id}`)).body.wallet;
     expect(restoredWallet.currentBalance).toBe(4_550_000);
   });
+
+  it('computes MYFIN 2.1 Insights (Spending Calendar, Spending Pace, Money Flow Sankey conservation, and Monthly Recap)', async () => {
+    const { agent, csrfToken } = await loginAgent(instance.app, 'owner', 'StrongPassphrase#2026');
+
+    const mandiri = (
+      await agent
+        .post('/api/wallets')
+        .set('x-csrf-token', csrfToken)
+        .send({ name: 'Mandiri', type: 'bank', openingBalance: 2_000_000 })
+    ).body.wallet;
+    const cash = (
+      await agent
+        .post('/api/wallets')
+        .set('x-csrf-token', csrfToken)
+        .send({ name: 'Cash', type: 'cash', openingBalance: 500_000 })
+    ).body.wallet;
+
+    const cats = (await agent.get('/api/categories')).body.categories;
+    const foodId = cats.find((c: { name: string }) => c.name === 'Food & Drinks').id;
+    const transportId = cats.find((c: { name: string }) => c.name === 'Transport').id;
+    const salaryId = cats.find((c: { name: string }) => c.name === 'Salary').id;
+
+    // Historical completed month: 2026-11 (30 days)
+    await agent
+      .post('/api/budgets')
+      .set('x-csrf-token', csrfToken)
+      .send({ period: '2026-11', categoryId: null, amount: 3_000_000 });
+
+    // Previous comparison month 2026-10 expense = 500k
+    await agent
+      .post('/api/transactions')
+      .set('x-csrf-token', csrfToken)
+      .send({
+        transactionType: 'expense',
+        amount: 500_000,
+        walletId: mandiri.id,
+        categoryId: foodId,
+        merchant: 'Oct Dinner',
+        transactionDatetime: '2026-10-10T05:00:00.000Z',
+      });
+
+    // 2026-11 Income 4.000.000, Expenses 600.000 (400k food on Nov 5 + 200k transport on Nov 12), Transfer 300.000 (excluded!)
+    await agent
+      .post('/api/transactions')
+      .set('x-csrf-token', csrfToken)
+      .send({
+        transactionType: 'income',
+        amount: 4_000_000,
+        walletId: mandiri.id,
+        categoryId: salaryId,
+        merchant: 'Nov Salary',
+        transactionDatetime: '2026-11-01T05:00:00.000Z',
+      });
+    await agent
+      .post('/api/transactions')
+      .set('x-csrf-token', csrfToken)
+      .send({
+        transactionType: 'expense',
+        amount: 400_000,
+        walletId: mandiri.id,
+        categoryId: foodId,
+        merchant: 'Bistro Nov',
+        transactionDatetime: '2026-11-05T05:00:00.000Z',
+      });
+    await agent
+      .post('/api/transactions')
+      .set('x-csrf-token', csrfToken)
+      .send({
+        transactionType: 'expense',
+        amount: 200_000,
+        walletId: cash.id,
+        categoryId: transportId,
+        merchant: 'SPBU Nov',
+        transactionDatetime: '2026-11-12T05:00:00.000Z',
+      });
+    await agent
+      .post('/api/transactions')
+      .set('x-csrf-token', csrfToken)
+      .send({
+        transactionType: 'transfer',
+        amount: 300_000,
+        walletId: mandiri.id,
+        destinationWalletId: cash.id,
+        merchant: 'ATM Nov',
+        transactionDatetime: '2026-11-06T05:00:00.000Z',
+      });
+
+    // 1. Spending Calendar heatmap
+    const calRes = await agent.get('/api/analytics/calendar?period=2026-11');
+    expect(calRes.status).toBe(200);
+    expect(calRes.body.days).toHaveLength(30);
+    expect(calRes.body.totalExpense).toBe(600_000);
+    expect(calRes.body.activeSpendingDays).toBe(2);
+    expect(calRes.body.highestDay).toEqual({ date: '2026-11-05', amount: 400_000 });
+    const nov5 = calRes.body.days.find((d: { date: string }) => d.date === '2026-11-05');
+    const nov6 = calRes.body.days.find((d: { date: string }) => d.date === '2026-11-06');
+    expect(nov5.level).toBe(4);
+    expect(nov6.level).toBe(0); // transfer only -> 0 expense intensity
+    expect(nov6.transfer).toBe(300_000);
+
+    // 2. Spending Pace
+    const paceRes = await agent.get('/api/analytics/pace?period=2026-11');
+    expect(paceRes.status).toBe(200);
+    expect(paceRes.body.monthlyBudget).toBe(3_000_000);
+    expect(paceRes.body.actualExpense).toBe(600_000);
+    expect(paceRes.body.remainingBudget).toBe(2_400_000);
+    expect(paceRes.body.percentBudgetUsed).toBe(20);
+    expect(paceRes.body.daysInMonth).toBe(30);
+    expect(paceRes.body.points).toHaveLength(30);
+    expect(paceRes.body.points[4].cumulativeExpense).toBe(400_000);
+    expect(paceRes.body.points[11].cumulativeExpense).toBe(600_000);
+
+    // 3. Money Flow (Sankey total conservation, transfers excluded)
+    const flowRes = await agent.get('/api/analytics/flow?period=2026-11');
+    expect(flowRes.status).toBe(200);
+    expect(flowRes.body.totalIncome).toBe(4_000_000);
+    expect(flowRes.body.totalExpense).toBe(600_000);
+    expect(flowRes.body.surplus).toBe(3_400_000);
+    expect(flowRes.body.deficit).toBe(0);
+    const allocationSum = flowRes.body.allocations.reduce(
+      (sum: number, a: { amount: number }) => sum + a.amount,
+      0
+    );
+    expect(allocationSum).toBe(flowRes.body.totalFlow);
+
+    // 4. Monthly Recap (Wrapped)
+    const recapRes = await agent.get('/api/analytics/recap?period=2026-11');
+    expect(recapRes.status).toBe(200);
+    expect(recapRes.body.totalExpense).toBe(600_000);
+    expect(recapRes.body.totalIncome).toBe(4_000_000);
+    expect(recapRes.body.netCashFlow).toBe(3_400_000);
+    expect(recapRes.body.transactionCount).toBe(4);
+    expect(recapRes.body.activeExpenseDays).toBe(2);
+    expect(recapRes.body.topCategory.name).toBe('Food & Drinks');
+    expect(recapRes.body.largestExpense.merchant).toBe('Bistro Nov');
+    expect(recapRes.body.comparison.previousExpense).toBe(500_000);
+    expect(recapRes.body.comparison.deltaPercent).toBe(20);
+  });
+
+  it('persists Saving Goals independently of wallet balances and handles Scheduled Bills with atomic payment, month-end clamping, duplicate prevention, and delete rollback', async () => {
+    const { agent, csrfToken } = await loginAgent(instance.app, 'owner', 'StrongPassphrase#2026');
+
+    const mandiri = (
+      await agent
+        .post('/api/wallets')
+        .set('x-csrf-token', csrfToken)
+        .send({ name: 'Mandiri', type: 'bank', openingBalance: 1_000_000 })
+    ).body.wallet;
+
+    const cats = (await agent.get('/api/categories')).body.categories;
+    const billsCatId = cats.find((c: { name: string }) => c.name === 'Bills').id;
+
+    // Saving Goals CRUD + independent progress
+    const goalRes = await agent
+      .post('/api/goals')
+      .set('x-csrf-token', csrfToken)
+      .send({
+        name: 'Dana Darurat',
+        targetAmount: 10_000_000,
+        savedAmount: 2_000_000,
+        targetDate: '2027-06-30',
+        icon: 'shield',
+        color: '#a9d9b6',
+      });
+    expect(goalRes.status).toBe(201);
+    const goalId = goalRes.body.goal.id as string;
+
+    const addProg = await agent
+      .post(`/api/goals/${goalId}/progress`)
+      .set('x-csrf-token', csrfToken)
+      .send({ amount: 500_000, direction: 'add' });
+    expect(addProg.status).toBe(200);
+    expect(addProg.body.goal.savedAmount).toBe(2_500_000);
+    expect(addProg.body.goal.progressPercent).toBe(25);
+
+    const subProg = await agent
+      .post(`/api/goals/${goalId}/progress`)
+      .set('x-csrf-token', csrfToken)
+      .send({ amount: 200_000, direction: 'subtract' });
+    expect(subProg.body.goal.savedAmount).toBe(2_300_000);
+
+    // Wallet balance MUST NOT be deducted by goal progress!
+    let wDetail = (await agent.get(`/api/wallets/${mandiri.id}`)).body.wallet;
+    expect(wDetail.currentBalance).toBe(1_000_000);
+
+    // Scheduled Bill anchored on Jan 31 (tests month-end clamping -> Feb 28!)
+    const billRes = await agent
+      .post('/api/bills')
+      .set('x-csrf-token', csrfToken)
+      .send({
+        name: 'Internet Rumah',
+        amount: 350_000,
+        dueDate: '2026-01-31',
+        frequency: 'monthly',
+        walletId: mandiri.id,
+        categoryId: billsCatId,
+        icon: 'wifi',
+      });
+    expect(billRes.status).toBe(201);
+    const billId = billRes.body.bill.id as string;
+    expect(billRes.body.bill.nextDueDate).toBe('2026-01-31');
+
+    // Unpaid future/scheduled bill must NOT affect wallet balance or expenses
+    wDetail = (await agent.get(`/api/wallets/${mandiri.id}`)).body.wallet;
+    expect(wDetail.currentBalance).toBe(1_000_000);
+
+    // Confirm payment for 2026-01-31 -> creates 1 expense tx and advances cycle to 2026-02-28!
+    const payRes = await agent
+      .post(`/api/bills/${billId}/pay`)
+      .set('x-csrf-token', csrfToken)
+      .send({
+        dueDate: '2026-01-31',
+        amount: 350_000,
+        walletId: mandiri.id,
+        paidDate: '2026-01-31',
+      });
+    expect(payRes.status).toBe(201);
+    expect(payRes.body.bill.nextDueDate).toBe('2026-02-28');
+    const createdTxId = payRes.body.transaction.id as string;
+
+    wDetail = (await agent.get(`/api/wallets/${mandiri.id}`)).body.wallet;
+    expect(wDetail.currentBalance).toBe(650_000);
+
+    // Duplicate payment for same cycle rejected with 409!
+    const dupPay = await agent
+      .post(`/api/bills/${billId}/pay`)
+      .set('x-csrf-token', csrfToken)
+      .send({
+        dueDate: '2026-01-31',
+        amount: 350_000,
+        walletId: mandiri.id,
+        paidDate: '2026-01-31',
+      });
+    expect(dupPay.status).toBe(409);
+
+    // Pay Feb 28 -> advances back to Mar 31 (preserves anchor day 31!)
+    const payFeb = await agent
+      .post(`/api/bills/${billId}/pay`)
+      .set('x-csrf-token', csrfToken)
+      .send({
+        dueDate: '2026-02-28',
+        amount: 350_000,
+        walletId: mandiri.id,
+        paidDate: '2026-02-28',
+      });
+    expect(payFeb.status).toBe(201);
+    expect(payFeb.body.bill.nextDueDate).toBe('2026-03-31');
+
+    // Deleting the Feb payment transaction automatically restores bill due date to 2026-02-28!
+    await agent
+      .delete(`/api/transactions/${payFeb.body.transaction.id}`)
+      .set('x-csrf-token', csrfToken);
+    const billsAfterDel = (await agent.get('/api/bills')).body.bills;
+    const updatedBill = billsAfterDel.find((b: { id: string }) => b.id === billId);
+    expect(updatedBill.nextDueDate).toBe('2026-02-28');
+
+    // Delete Jan tx too -> restores to 2026-01-31 & wallet back to 1.000.000
+    await agent
+      .delete(`/api/transactions/${createdTxId}`)
+      .set('x-csrf-token', csrfToken);
+    wDetail = (await agent.get(`/api/wallets/${mandiri.id}`)).body.wallet;
+    expect(wDetail.currentBalance).toBe(1_000_000);
+  });
 });

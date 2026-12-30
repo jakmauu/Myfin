@@ -222,3 +222,171 @@ export interface CategorizationResult {
   matchedPattern: string | null;
   isUncertain: boolean;
 }
+
+// === MYFIN 2.1 — Insights & Planning Types ===
+
+export interface SpendingCalendarDay {
+  day: number;
+  date: string; // YYYY-MM-DD
+  expense: number;
+  income: number;
+  transfer: number;
+  transactionCount: number;
+  level: 0 | 1 | 2 | 3 | 4; // relative intensity to month max
+  isToday: boolean;
+  isFuture: boolean;
+}
+
+export interface SpendingCalendarResponse {
+  period: string; // YYYY-MM
+  scaleMode: 'relative';
+  days: SpendingCalendarDay[];
+  totalExpense: number;
+  activeSpendingDays: number;
+  highestDay: { date: string; amount: number } | null;
+  maxDailyExpense: number;
+}
+
+export interface SpendingPacePoint {
+  day: number;
+  date: string;
+  cumulativeExpense: number;
+  linearTarget: number;
+}
+
+export interface SpendingPaceResponse {
+  period: string;
+  isCurrentMonth: boolean;
+  daysInMonth: number;
+  elapsedDays: number;
+  monthlyBudget: number;
+  actualExpense: number;
+  remainingBudget: number;
+  linearTargetAtElapsed: number;
+  diffFromTarget: number; // positive = above linear target, negative = below
+  percentTimeElapsed: number;
+  percentBudgetUsed: number;
+  averageDailyExpense: number;
+  dailyBudgetAllowance: number;
+  points: SpendingPacePoint[];
+}
+
+export interface MoneyFlowAllocation {
+  categoryId: string | null;
+  name: string;
+  amount: number;
+  color: string;
+  percentage: number;
+  kind: 'expense' | 'surplus';
+}
+
+export interface MoneyFlowResponse {
+  period: string;
+  totalIncome: number;
+  totalExpense: number;
+  netCashFlow: number;
+  surplus: number;
+  deficit: number;
+  totalFlow: number;
+  allocations: MoneyFlowAllocation[];
+}
+
+export interface MonthlyRecapResponse {
+  period: string;
+  isPartialMonth: boolean;
+  elapsedDays: number;
+  daysInMonth: number;
+  totalIncome: number;
+  totalExpense: number;
+  netCashFlow: number;
+  transactionCount: number;
+  activeExpenseDays: number;
+  topCategory: {
+    categoryId: string | null;
+    name: string;
+    icon: string;
+    color: string;
+    amount: number;
+    percentage: number;
+  } | null;
+  largestExpense: Transaction | null;
+  comparison: {
+    previousPeriod: string;
+    previousExpense: number | null;
+    deltaPercent: number | null;
+    isEquivalentPartialComparison: boolean;
+    comparedDays: number;
+  };
+}
+
+export interface SavingGoalEntry {
+  id: string;
+  goalId: string;
+  delta: number;
+  previousAmount: number;
+  newAmount: number;
+  note: string | null;
+  recordedAt: string;
+}
+
+export interface SavingGoal {
+  id: string;
+  name: string;
+  targetAmount: number;
+  savedAmount: number;
+  remainingAmount: number;
+  progressPercent: number;
+  targetDate: string | null;
+  icon: string;
+  color: string;
+  isCompleted: boolean;
+  recentEntries?: SavingGoalEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SavingGoalsResponse {
+  goals: SavingGoal[];
+  totalSaved: number;
+  totalTarget: number;
+}
+
+export type BillFrequency = 'once' | 'weekly' | 'monthly';
+export type BillStatus = 'overdue' | 'due_today' | 'due_soon' | 'scheduled' | 'paid';
+
+export interface BillPaymentRecord {
+  id: string;
+  billId: string;
+  transactionId: string;
+  dueDate: string;
+  paidDate: string;
+  amount: number;
+  createdAt: string;
+}
+
+export interface ScheduledBill {
+  id: string;
+  name: string;
+  amount: number;
+  anchorDueDate: string;
+  nextDueDate: string | null;
+  frequency: BillFrequency;
+  walletId: string;
+  walletName: string;
+  categoryId: string;
+  categoryName: string;
+  icon: string;
+  status: BillStatus;
+  payments: BillPaymentRecord[];
+  lastPaidDate: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScheduledBillsResponse {
+  bills: ScheduledBill[];
+  dueWithin7DaysTotal: number;
+  dueWithin7DaysCount: number;
+  overdueCount: number;
+}
+

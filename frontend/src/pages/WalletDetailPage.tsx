@@ -17,7 +17,7 @@ import { TransactionRow } from '../components/TransactionRow';
 export function WalletDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, notifyDataChanged } = useAuth();
   const { showToast } = useToast();
   const tz = user?.timezone || 'Asia/Jakarta';
 
@@ -67,6 +67,7 @@ export function WalletDetailPage() {
       showToast('Balance adjustment recorded');
       setAdjustOpen(false);
       setAdjustReason('');
+      notifyDataChanged();
       void load();
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Adjustment failed', 'error');
@@ -83,6 +84,7 @@ export function WalletDetailPage() {
       await api.updateWallet(id, { name: editName.trim() });
       showToast('Wallet updated');
       setEditOpen(false);
+      notifyDataChanged();
       void load();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Update failed', 'error');
@@ -97,6 +99,7 @@ export function WalletDetailPage() {
       await api.archiveWallet(id, !wallet.isArchived);
       showToast(wallet.isArchived ? 'Wallet restored' : 'Wallet archived');
       setArchiveConfirm(false);
+      notifyDataChanged();
       void load();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Action failed', 'error');

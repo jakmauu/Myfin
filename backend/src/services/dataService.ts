@@ -17,6 +17,10 @@ export interface MyfinBackupSnapshot {
     transactions: Array<Record<string, unknown>>;
     budgets: Array<Record<string, unknown>>;
     merchant_rules: Array<Record<string, unknown>>;
+    saving_goals?: Array<Record<string, unknown>>;
+    saving_goal_entries?: Array<Record<string, unknown>>;
+    scheduled_bills?: Array<Record<string, unknown>>;
+    bill_payments?: Array<Record<string, unknown>>;
   };
 }
 
@@ -160,16 +164,31 @@ export class DataService {
    * local SQLite and remote Turso/libSQL (works cleanly on read-only Vercel Serverless).
    */
   public async createBackupSnapshot(): Promise<{ payload: string; filename: string }> {
-    const [users, wallets, wallet_adjustments, categories, transactions, budgets, merchant_rules] =
-      await Promise.all([
-        this.db.query('SELECT * FROM users'),
-        this.db.query('SELECT * FROM wallets'),
-        this.db.query('SELECT * FROM wallet_adjustments'),
-        this.db.query('SELECT * FROM categories'),
-        this.db.query('SELECT * FROM transactions'),
-        this.db.query('SELECT * FROM budgets'),
-        this.db.query('SELECT * FROM merchant_rules'),
-      ]);
+    const [
+      users,
+      wallets,
+      wallet_adjustments,
+      categories,
+      transactions,
+      budgets,
+      merchant_rules,
+      saving_goals,
+      saving_goal_entries,
+      scheduled_bills,
+      bill_payments,
+    ] = await Promise.all([
+      this.db.query('SELECT * FROM users'),
+      this.db.query('SELECT * FROM wallets'),
+      this.db.query('SELECT * FROM wallet_adjustments'),
+      this.db.query('SELECT * FROM categories'),
+      this.db.query('SELECT * FROM transactions'),
+      this.db.query('SELECT * FROM budgets'),
+      this.db.query('SELECT * FROM merchant_rules'),
+      this.db.query('SELECT * FROM saving_goals'),
+      this.db.query('SELECT * FROM saving_goal_entries'),
+      this.db.query('SELECT * FROM scheduled_bills'),
+      this.db.query('SELECT * FROM bill_payments'),
+    ]);
 
     const snapshot: MyfinBackupSnapshot = {
       format: 'myfin-backup',
@@ -183,6 +202,10 @@ export class DataService {
         transactions,
         budgets,
         merchant_rules,
+        saving_goals,
+        saving_goal_entries,
+        scheduled_bills,
+        bill_payments,
       },
     };
 
@@ -241,6 +264,10 @@ export class DataService {
     await this.db.transaction(async (tx) => {
       // Clear tables in FK-safe reverse dependency order; sessions always cleared!
       await tx.execute('DELETE FROM sessions');
+      await tx.execute('DELETE FROM bill_payments');
+      await tx.execute('DELETE FROM scheduled_bills');
+      await tx.execute('DELETE FROM saving_goal_entries');
+      await tx.execute('DELETE FROM saving_goals');
       await tx.execute('DELETE FROM transactions');
       await tx.execute('DELETE FROM budgets');
       await tx.execute('DELETE FROM merchant_rules');
@@ -382,6 +409,80 @@ export class DataService {
             Number(r.priority ?? 10),
             String(r.created_at),
             String(r.updated_at),
+          ]
+        );
+      }
+
+      for (const r of t.saving_goals ?? []) {
+        await tx.execute(
+          `INSERT INTO saving_goals (id, user_id, name, target_amount, saved_amount, target_date, icon, color, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            String(r.id),
+            String(r.user_id),
+            String(r.name),
+            Number(r.target_amount),
+            Number(r.saved_amount ?? 0),
+            (r.target_date as string | null) ?? null,
+            String(r.icon || 'target'),
+            String(r.color || '#a9d9b6'),
+            String(r.created_at),
+            String(r.updated_at),
+          ]
+        );
+      }
+
+      for (const r of t.saving_goal_entries ?? []) {
+        await tx.execute(
+          `INSERT INTO saving_goal_entries (id, user_id, goal_id, delta, previous_amount, new_amount, note, recorded_at, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            String(r.id),
+            String(r.user_id),
+            String(r.goal_id),
+            Number(r.delta),
+            Number(r.previous_amount),
+            Number(r.new_amount),
+            (r.note as string | null) ?? null,
+            String(r.recorded_at),
+            String(r.created_at),
+          ]
+        );
+      }
+
+      for (const r of t.scheduled_bills ?? []) {
+        await tx.execute(
+          `INSERT INTO scheduled_bills (id, user_id, name, amount, due_date, frequency, wallet_id, category_id, icon, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            String(r.id),
+            String(r.user_id),
+            String(r.name),
+            Number(r.amount),
+            String(r.due_date),
+            String(r.frequency),
+            String(r.wallet_id),
+            String(r.category_id),
+            String(r.icon || 'bell'),
+            String(r.created_at),
+            String(r.updated_at),
+          ]
+        );
+      }
+
+      for (const r of t.bill_payments ?? []) {
+        await tx.execute(
+          `INSERT INTO bill_payments (id, user_id, bill_id, transaction_id, due_date, paid_date, amount, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            String(r.id),
+            String(r.user_id),
+            String(r.bill_id),
+            String(r.transaction_id),
+            String(r.due_date),
+            String(r.paid_date),
+            Number(r.amount),
+            String(r.created_at),
           ]
         );
       }
